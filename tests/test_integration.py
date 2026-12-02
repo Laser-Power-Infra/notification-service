@@ -68,7 +68,8 @@ async def publish(ch, platform="telegram", body=None):
     if body is None:
         recipient = {"chat_id": 99} if platform == "telegram" else {"to": "120363295648424210@g.us"}
         body = json.dumps({"id": str(uuid.uuid4()), "version": 1, "notification_platform": platform,
-                           "recipient": recipient, "text": "hello"}).encode()
+                           "recipient": recipient, "text": "hello",
+                           **({"type": "whatsapp_text"} if platform == "whatsapp" else {})}).encode()
     ex = await ch.get_exchange(EXCHANGE)
     await ex.publish(aio_pika.Message(body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT), routing_key=platform)
 

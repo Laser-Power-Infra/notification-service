@@ -1,8 +1,10 @@
+import base64
 import json
 from urllib.parse import quote
 
 import httpx
 
+from notifier import voice
 from notifier.envelope import WhatsAppEnvelope
 from notifier.results import Ok, Permanent, Retryable, SendResult
 
@@ -32,14 +34,24 @@ def classify_evolution(status: int, body: object) -> SendResult:
 
 class EvolutionClient:
     def __init__(self, base_url: str, api_key: str, instance: str, http: httpx.AsyncClient):
-        self._url = f"{base_url.rstrip('/')}/message/sendText/{quote(instance, safe='')}"
+        self._url = f"{base_url.rstrip('/')}/message/{{}}/{quote(instance, safe='')}"
         self._headers = {"apikey": api_key}
         self._http = http
 
     async def send(self, env: WhatsAppEnvelope) -> SendResult:
+        if env.type == "whatsapp_voice":
+            try:
+                mp3 = await voice.speak(env.text)
+            except Exception as e:
+                return Retryable(f"voice error: {type(e).__name__}")
+            # encoding: Evolution converts the MP3 into a WhatsApp voice note (mic icon); that takes a few seconds.
+            endpoint, payload, timeout = "sendWhatsAppAudio", {
+                "number": env.recipient.to, "audio": base64.b64encode(mp3).decode(), "encoding": True}, 60
+        else:
+            endpoint, payload, timeout = "sendText", {"number": env.recipient.to, "text": env.text}, httpx.USE_CLIENT_DEFAULT
         try:
-            resp = await self._http.post(self._url, json={"number": env.recipient.to, "text": env.text},
-                                         headers=self._headers)
+            resp = await self._http.post(self._url.format(endpoint), json=payload, headers=self._headers,
+                                         timeout=timeout)
         except Exception as e:  # never surface exception text: keep logs free of secrets
             return Retryable(f"network error: {type(e).__name__}")
         try:

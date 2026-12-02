@@ -51,6 +51,7 @@ class TelegramTest(BaseModel):
 class WhatsAppTest(BaseModel):
     to: str
     text: str = DEFAULT_TEST_TEXT
+    type: Literal["whatsapp_text", "whatsapp_voice"] = "whatsapp_text"
 
 
 class TestAccepted(BaseModel):
@@ -315,7 +316,7 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
     @app.post("/whatsapp/test", status_code=202, response_model=TestAccepted)
     async def whatsapp_test(req: WhatsAppTest) -> TestAccepted:
         """Publish a test notification through RabbitMQ; follow its id in the worker log."""
-        return await publish_test(WhatsAppEnvelope, "whatsapp", {"to": req.to}, text=req.text)
+        return await publish_test(WhatsAppEnvelope, "whatsapp", {"to": req.to}, text=req.text, type=req.type)
 
     return app
 

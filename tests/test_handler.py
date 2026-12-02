@@ -16,7 +16,7 @@ def body(id=None, text="hi"):
 
 def wa_body(to="919876543210"):
     return json.dumps({"id": str(uuid.uuid4()), "version": 1, "notification_platform": "whatsapp",
-                       "recipient": {"to": to}, "text": "hi"}).encode()
+                       "type": "whatsapp_text", "recipient": {"to": to}, "text": "hi"}).encode()
 
 
 class FakeSender:

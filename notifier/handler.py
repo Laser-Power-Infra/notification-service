@@ -98,12 +98,13 @@ class Handler:
             return
 
         platform, key = env.notification_platform, env.recipient_key()
+        kind = getattr(env, "type", None)  # whatsapp_text / whatsapp_voice; None for Telegram
         if platform not in self._senders:
-            _log("dropped", env.id, platform, key, attempt, f"{platform} not configured")
+            _log("dropped", env.id, platform, key, attempt, f"{platform} not configured", type=kind)
             return
 
         if env.id in self._sent or env.id in self._inflight:
-            _log("duplicate", env.id, platform, key, attempt)
+            _log("duplicate", env.id, platform, key, attempt, type=kind)
             return
 
         self._inflight.add(env.id)
@@ -112,12 +113,12 @@ class Handler:
             action = decide(result, attempt, self._max_retries)
             if isinstance(action, Ack):
                 self._sent.add(env.id)
-                _log("sent", env.id, platform, key, attempt, message_id=result.message_id)
+                _log("sent", env.id, platform, key, attempt, message_id=result.message_id, type=kind)
             elif isinstance(action, Retry):
                 await self._publisher.retry(body, headers, action.attempt)
-                _log("retry", env.id, platform, key, attempt, action.reason)
+                _log("retry", env.id, platform, key, attempt, action.reason, type=kind)
             else:
-                _log("dropped", env.id, platform, key, attempt, action.reason)
+                _log("dropped", env.id, platform, key, attempt, action.reason, type=kind)
         finally:
             self._inflight.discard(env.id)
 
@@ -135,8 +136,10 @@ class Handler:
 
 
 def _log(outcome: str, id: UUID | None, platform: str | None, recipient: str | None, attempt: int,
-         error: str | None = None, *, message_id: str | None = None) -> None:
+         error: str | None = None, *, message_id: str | None = None, type: str | None = None) -> None:
     fields = {"outcome": outcome, "id": id, "platform": platform, "recipient": recipient, "attempt": attempt}
+    if type:
+        fields["type"] = type
     if error:
         fields["error"] = error
     if message_id:

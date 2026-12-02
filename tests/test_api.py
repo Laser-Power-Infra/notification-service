@@ -129,6 +129,7 @@ class FakePublish:
 @pytest.mark.parametrize("path, payload, platform", [
     ("/telegram/test", {"chat_id": -1004317452395, "text": "<b>hi</b>", "parse_mode": "HTML"}, "telegram"),
     ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*"}, "whatsapp"),
+    ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "type": "whatsapp_voice"}, "whatsapp"),
 ])
 async def test_test_route_publishes_valid_envelope(path, payload, platform):
     pub = FakePublish()
@@ -140,6 +141,8 @@ async def test_test_route_publishes_valid_envelope(path, payload, platform):
     assert routing_key == platform and env.notification_platform == platform
     assert r.json() == {"id": str(env.id), "notification_platform": platform}
     assert env.text == payload["text"]
+    if platform == "whatsapp":
+        assert env.type == payload.get("type", "whatsapp_text")
 
 
 async def test_test_route_default_text():

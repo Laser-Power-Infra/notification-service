@@ -39,8 +39,12 @@ Telegram:
 
 WhatsApp:
 
-    {"id": "<uuid>", "version": 1, "notification_platform": "whatsapp",
+    {"id": "<uuid>", "version": 1, "notification_platform": "whatsapp", "type": "whatsapp_text",
      "recipient": {"to": "120363295648424210@g.us"}, "text": "*Hi*"}
+
+`type` is required for WhatsApp; a message without it is dropped as invalid.
+- `whatsapp_text`: sent as a normal text message.
+- `whatsapp_voice`: the text is read out in the voice `hi-IN-SwaraNeural` (Hindi female; Microsoft neural voice through the free `edge-tts` package, needs internet) and sent as a WhatsApp voice note (Evolution `sendWhatsAppAudio`). The voice is set in `notifier/voice.py`.
 
 Use a new `id` per notification; repeated ids are skipped as duplicates.
 
@@ -50,14 +54,15 @@ There are two queues: `notifications` (all platforms) and `notifications.retry`.
 
 - Temporary failures (network, 5xx, rate limits) are retried every `RETRY_INTERVAL_SECONDS` (5) up to `MAX_RETRIES` (12) times, about one minute. After that the message is deleted.
 - Permanent failures (invalid payload, unknown platform, platform not configured, wrong chat id, bot blocked, invalid WhatsApp number) are deleted immediately.
-- Every outcome is logged by the `notifier` service with the message `id`: `sent`, `retry`, `dropped` (with `error`), or `duplicate`.
+- Every outcome is logged by the `notifier` service with the message `id`: `sent`, `retry`, `dropped` (with `error`), or `duplicate`. WhatsApp lines also carry `type`; a failed voice conversion shows as `voice error: ...` and is retried.
 
 ## Send a test message
 
     curl -X POST http://127.0.0.1:6025/telegram/test -H 'content-type: application/json' -d '{"chat_id": -1004317452395}'
     curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210"}'
+    curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210", "type": "whatsapp_voice"}'
 
-Both accept an optional `text` (Telegram also `parse_mode`), publish through RabbitMQ and return `202` with the `id`. Follow it with `docker compose logs -f notifier`.
+Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`, default `whatsapp_text`), publish through RabbitMQ and return `202` with the `id`. Follow it with `docker compose logs -f notifier`.
 
 ## Develop
 
