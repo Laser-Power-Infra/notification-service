@@ -47,6 +47,14 @@ services:
       CACHE_REDIS_URI: redis://redis:6379/6
       CACHE_REDIS_PREFIX_KEY: evolution
       CACHE_LOCAL_ENABLED: "false"
+      # Incoming WhatsApp messages to RabbitMQ, for the armouring dashboard's enquiry follow-up replies (15-Dec-26).
+      # Off until EVOLUTION_RABBITMQ_ENABLED=true and EVOLUTION_RABBITMQ_URI (the CloudAMQP URL the dashboard reads) are in .env.
+      # Not global: only an instance switched on with POST /rabbitmq/set/<instance> (just reminder-bot) publishes, to queue
+      # "<instance>.messages.upsert" on exchange "evolution".
+      RABBITMQ_ENABLED: ${EVOLUTION_RABBITMQ_ENABLED:-false}
+      RABBITMQ_URI: ${EVOLUTION_RABBITMQ_URI:-}
+      RABBITMQ_EXCHANGE_NAME: evolution
+      RABBITMQ_GLOBAL_ENABLED: "false"
     ports:
       - "6026:6026"
     volumes:
