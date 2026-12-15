@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from notifier.replies import direct_texts, forward_once
+from notifier.replies import direct_texts, forward_once, start_of_today_india
 
 
 def rec(mid, jid, text="Quotation sent", ts=1797330000, mine=False):
@@ -55,3 +55,8 @@ async def test_a_reply_the_dashboard_refuses_does_not_hold_up_the_next():
         fail.clear()
         await forward_once(*args, since, seen)
     assert posted == ["x1", "x2", "x1"]  # x1 retried and taken, x2 not sent twice
+
+
+def test_a_restart_rereads_from_midnight_india_time():
+    # 15-Dec-2026 18:45 India time = 13:15 UTC
+    assert start_of_today_india(1797340500) == 1797273000  # 15-Dec-2026 00:00 India time = 14-Dec 18:30 UTC

@@ -18,6 +18,12 @@ import httpx
 log = logging.getLogger("notifier.replies")
 
 
+def start_of_today_india(now: float) -> float:
+    """Midnight India time (UTC+5:30) of the day `now` falls on, as a Unix time."""
+    ist = 19800
+    return (now + ist) // 86400 * 86400 - ist
+
+
 def direct_texts(records: list) -> list[dict]:
     """One-to-one texts from others (not groups, not our own), oldest first."""
     out = []
@@ -40,11 +46,16 @@ async def forward_once(http: httpx.AsyncClient, find_url: str, api_key: str, ins
     # seconds column (year 2100 fails with a 500), so tomorrow.
     hi = datetime.fromtimestamp(time.time() + 86400, timezone.utc).isoformat()
     where = {"key": {"fromMe": False}, "messageTimestamp": {"gte": lo, "lte": hi}}
-    reply = await http.post(find_url, headers={"apikey": api_key}, json={"where": where, "page": 1, "offset": 100}, timeout=20)
-    reply.raise_for_status()
-    body = reply.json()
-    msgs = body.get("messages") if isinstance(body, dict) else None
-    records = msgs.get("records") if isinstance(msgs, dict) and isinstance(msgs.get("records"), list) else []
+    records: list = []
+    page, pages = 1, 1
+    while page <= min(pages, 50):  # 50 pages of 100: far more than a day brings
+        reply = await http.post(find_url, headers={"apikey": api_key}, json={"where": where, "page": page, "offset": 100}, timeout=20)
+        reply.raise_for_status()
+        body = reply.json()
+        msgs = body.get("messages") if isinstance(body, dict) else None
+        records += msgs.get("records") if isinstance(msgs, dict) and isinstance(msgs.get("records"), list) else []
+        pages = msgs.get("pages") if isinstance(msgs, dict) and isinstance(msgs.get("pages"), int) else 1
+        page += 1
     failed: list[int] = []
     for rec in direct_texts(records):
         mid, ts = rec["key"]["id"], int(rec["messageTimestamp"])
@@ -71,7 +82,9 @@ async def forward_once(http: httpx.AsyncClient, find_url: str, api_key: str, ins
 async def forward_replies(http: httpx.AsyncClient, evolution_url: str, api_key: str, instance: str, inbound_url: str,
                           secret: str, stop: asyncio.Event, every: float = 30.0) -> None:
     find_url = f"{evolution_url.rstrip('/')}/chat/findMessages/{quote(instance, safe='')}"
-    since, seen = time.time() - 600, {}  # a restart re-reads the last 10 minutes; the dashboard reads each message once
+    # A restart re-reads today (India time), so no reply is lost while the worker was down; the dashboard skips any message
+    # sent before the docket it waits on, and any it has read already.
+    since, seen = start_of_today_india(time.time()), {}
     log.info("forwarding replies", extra={"fields": {"instance": instance, "every_seconds": every}})
     while not stop.is_set():
         try:
