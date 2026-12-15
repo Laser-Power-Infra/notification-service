@@ -11,6 +11,9 @@ services:
       EVOLUTION_URL: http://evolution-api:6026
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-}
+      # Enquiry follow-up replies to the armouring dashboard (notifier/replies.py); off unless both are set.
+      DASHBOARD_INBOUND_URL: ${DASHBOARD_INBOUND_URL:-}
+      DASHBOARD_JOB_SECRET: ${DASHBOARD_JOB_SECRET:-}
     depends_on:
       evolution-api:
         condition: service_started

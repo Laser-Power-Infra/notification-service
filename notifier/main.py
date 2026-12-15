@@ -10,6 +10,7 @@ import httpx
 from notifier.config import Settings
 from notifier.handler import Handler
 from notifier.ratelimit import RateLimiter
+from notifier.replies import forward_replies
 from notifier.telegram import TelegramClient
 from notifier.topology import Publisher, declare
 from notifier.whatsapp import EvolutionClient
@@ -84,11 +85,20 @@ async def run(settings: Settings, http: httpx.AsyncClient | None = None,
             async with message.process(requeue=True):
                 await handler.handle(message.body, dict(message.headers or {}))
 
+        replies = None
+        if settings.dashboard_inbound_url and settings.dashboard_job_secret and "whatsapp" in senders:
+            replies = asyncio.create_task(forward_replies(
+                http, settings.evolution_url, settings.evolution_api_key.get_secret_value(), settings.evolution_instance,
+                settings.dashboard_inbound_url, settings.dashboard_job_secret.get_secret_value(), stop,
+                settings.replies_every_seconds))
+
         tag = await queue.consume(on_message)
         log.info("started", extra={"fields": {"queue": queue.name, "platforms": sorted(senders)}})
         await stop.wait()
         # ponytail: in-flight messages are requeued on close and may be sent twice; drain first if that matters.
         await queue.cancel(tag)
+        if replies:
+            await replies
         log.info("stopped")
 
 

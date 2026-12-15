@@ -36,3 +36,7 @@ class Settings(ApiSettings):
     telegram_rate_per_sec: float = Field(25.0, gt=0)
     whatsapp_rate_per_sec: float = Field(2.0, gt=0)
     rate_per_recipient_interval: float = Field(1.0, gt=0)
+    # Armouring dashboard enquiry follow-up replies (notifier/replies.py); off unless both are set.
+    dashboard_inbound_url: str | None = None
+    dashboard_job_secret: SecretStr | None = None
+    replies_every_seconds: float = Field(30.0, gt=0)
