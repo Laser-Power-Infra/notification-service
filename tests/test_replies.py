@@ -35,3 +35,23 @@ async def test_new_texts_are_posted_once_with_the_secret():
         await forward_once(*args, since, seen)
     assert posted == ["x1"]
     assert since == 1797330000
+
+
+async def test_a_reply_the_dashboard_refuses_does_not_hold_up_the_next():
+    posted, fail = [], {"x1"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "findMessages" in str(request.url):
+            return httpx.Response(200, json={"messages": {"records": [rec("x1", "91981@s.whatsapp.net", ts=100), rec("x2", "91982@s.whatsapp.net", ts=200)]}})
+        mid = json.loads(request.content)["data"]["key"]["id"]
+        posted.append(mid)
+        return httpx.Response(500 if mid in fail else 200, json={"ok": mid not in fail})
+
+    seen = {}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        args = (http, "http://evo/chat/findMessages/reminder-bot", "k", "reminder-bot", "http://dash/in", "s3")
+        since = await forward_once(*args, 50, seen)
+        assert posted == ["x1", "x2"] and since == 100  # x2 went; x1 stays in the window
+        fail.clear()
+        await forward_once(*args, since, seen)
+    assert posted == ["x1", "x2", "x1"]  # x1 retried and taken, x2 not sent twice

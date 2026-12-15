@@ -45,6 +45,7 @@ async def forward_once(http: httpx.AsyncClient, find_url: str, api_key: str, ins
     body = reply.json()
     msgs = body.get("messages") if isinstance(body, dict) else None
     records = msgs.get("records") if isinstance(msgs, dict) and isinstance(msgs.get("records"), list) else []
+    failed: list[int] = []
     for rec in direct_texts(records):
         mid, ts = rec["key"]["id"], int(rec["messageTimestamp"])
         if mid in seen:
@@ -53,12 +54,15 @@ async def forward_once(http: httpx.AsyncClient, find_url: str, api_key: str, ins
                                headers={"Authorization": f"Bearer {secret}"}, timeout=60)
         if sent.status_code >= 500 or sent.status_code in (401, 403):
             log.warning("reply not taken by the dashboard", extra={"fields": {"status": sent.status_code, "message_id": mid}})
-            break  # tried again next round
+            failed.append(ts)  # tried again next round; the others still go now
+            continue
         out = sent.json() if sent.headers.get("content-type", "").startswith("application/json") else {}
         log.info("reply forwarded", extra={"fields": {"message_id": mid, "status": sent.status_code,
                                                       "matched": out.get("matched"), "verdict": out.get("verdict")}})
         seen[mid] = ts
         since = max(since, ts)
+    if failed:  # keep the oldest failed one inside the next round's window (it re-reads from since - 120 s)
+        since = min(since, min(failed))
     for mid in [m for m, t in seen.items() if t < since - 600]:  # keep the set small
         del seen[mid]
     return since
