@@ -22,6 +22,7 @@ async def test_new_texts_are_posted_once_with_the_secret():
     def handler(request: httpx.Request) -> httpx.Response:
         if "findMessages" in str(request.url):
             assert request.headers["apikey"] == "k"
+            assert json.loads(request.content)["where"]["messageTimestamp"]["lte"] < "2038"  # fits Evolution's INT4 seconds
             return httpx.Response(200, json={"messages": {"records": [rec("x1", "919830600932@s.whatsapp.net"), rec("g1", "1@g.us")]}})
         assert request.headers["authorization"] == "Bearer s3"
         posted.append(json.loads(request.content)["data"]["key"]["id"])

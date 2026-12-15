@@ -36,8 +36,10 @@ async def forward_once(http: httpx.AsyncClient, find_url: str, api_key: str, ins
                        secret: str, since: float, seen: dict[str, float]) -> float:
     """Posts every new one-to-one text sent after `since` (minus 2 minutes, for messages stored late); returns the new since."""
     lo = datetime.fromtimestamp(since - 120, timezone.utc).isoformat()
-    # Evolution applies the timestamp filter only when both bounds are present.
-    where = {"key": {"fromMe": False}, "messageTimestamp": {"gte": lo, "lte": "2100-01-01T00:00:00+00:00"}}
+    # Evolution applies the timestamp filter only when both bounds are present; the upper one must fit its 32-bit
+    # seconds column (year 2100 fails with a 500), so tomorrow.
+    hi = datetime.fromtimestamp(time.time() + 86400, timezone.utc).isoformat()
+    where = {"key": {"fromMe": False}, "messageTimestamp": {"gte": lo, "lte": hi}}
     reply = await http.post(find_url, headers={"apikey": api_key}, json={"where": where, "page": 1, "offset": 100}, timeout=20)
     reply.raise_for_status()
     body = reply.json()
