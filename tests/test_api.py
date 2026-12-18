@@ -95,6 +95,21 @@ async def test_whatsapp_groups_for_puja():
     assert str(seen[0].url) == "http://evo:8080/group/fetchAllGroups/Puja%20Inst?getParticipants=false"
 
 
+@pytest.mark.parametrize("search, expected", [
+    ("laser", ["1@g.us", "2@g.us"]),
+    ("  AI team ", ["2@g.us"]),
+    ("3@g", ["3@g.us"]),
+    ("", ["1@g.us", "2@g.us", "3@g.us"]),
+    ("nothing", []),
+])
+async def test_whatsapp_groups_search(search, expected):
+    groups = [{"id": "1@g.us", "subject": "UKS/LASER"}, {"id": "2@g.us", "subject": "AI TEAM LASERPOWER"},
+              {"id": "3@g.us", "subject": None}]
+    async with api(lambda r: httpx.Response(200, json=groups)) as c:
+        r = await c.get("/whatsapp/groups", params={"sender": "puja", "search": search})
+    assert r.status_code == 200 and [g["group_id"] for g in r.json()] == expected
+
+
 @pytest.mark.parametrize("params", [{}, {"sender": "other"}])
 async def test_whatsapp_groups_requires_valid_sender(params):
     async with api(lambda r: httpx.Response(200, json=[])) as c:

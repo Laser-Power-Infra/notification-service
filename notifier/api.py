@@ -243,16 +243,26 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
     sender_query = Query(..., description="Which WhatsApp number to read: reminder_engine or puja.")
 
     @app.get("/whatsapp/groups", response_model=list[WhatsAppGroup])
-    async def get_whatsapp_groups(request: Request, sender: Sender = sender_query) -> list[WhatsAppGroup]:
+    async def get_whatsapp_groups(
+        request: Request, sender: Sender = sender_query,
+        search: str | None = Query(None, description="Only groups whose name or group_id contains this text "
+                                                     "(case-insensitive), e.g. laser. Omit for all groups."),
+    ) -> list[WhatsAppGroup]:
         """Groups the sender's WhatsApp account is in; group_id goes in recipient.to."""
         require("whatsapp")
         url = f"{settings.evolution_url.rstrip('/')}/group/fetchAllGroups/{instance_path(sender)}"
         body = await _get_json(request.app.state.http, "whatsapp", url,
                                params={"getParticipants": "false"},
-                               headers={"apikey": settings.evolution_api_key.get_secret_value()})
+                               headers={"apikey": settings.evolution_api_key.get_secret_value()},
+                               # Evolution asks WhatsApp live: ~10 s for reminder-bot, ~80 s for Puja's account.
+                               timeout=180)
         if not isinstance(body, list):
             raise HTTPException(502, "whatsapp: unexpected response")
-        return whatsapp_groups(body)
+        groups = whatsapp_groups(body)
+        if search and search.strip():
+            needle = search.strip().casefold()
+            groups = [g for g in groups if needle in (g.name or "").casefold() or needle in g.group_id]
+        return groups
 
     @app.get("/whatsapp/groups/{group_id}/messages", response_model=WhatsAppMessages)
     async def get_whatsapp_group_messages(

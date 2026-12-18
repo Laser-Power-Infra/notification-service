@@ -26,7 +26,7 @@ Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`,
 ## Find recipient IDs
 
 - Telegram: `GET http://127.0.0.1:6025/telegram/chats`. Message the bot first (in groups send `/start@<bot>`); only the last ~24 h are visible. If `migrated_to` is set, the group was upgraded: use that ID.
-- WhatsApp groups: `GET http://127.0.0.1:6025/whatsapp/groups?sender=reminder_engine` (or `sender=puja`), use `group_id`; only groups that number is in are listed. `sender` is required here and on `/whatsapp/groups/{group_id}/messages`. Individual chats: phone number with country code, digits only.
+- WhatsApp groups: `GET http://127.0.0.1:6025/whatsapp/groups?sender=reminder_engine` (or `sender=puja`), use `group_id`; only groups that number is in are listed. Add `&search=laser` to keep only groups whose name or id contains that text (case-insensitive). `sender` is required here and on `/whatsapp/groups/{group_id}/messages`. Individual chats: phone number with country code, digits only.
 
 ## Publish
 
