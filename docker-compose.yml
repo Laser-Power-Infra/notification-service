@@ -26,8 +26,8 @@ services:
     command: ["uv", "run", "--no-sync", "uvicorn", "notifier.api:app", "--host", "0.0.0.0", "--port", "6025"]
     environment:
       LOG_LEVEL: INFO
-      CORS_ORIGINS: http://192.168.1.190:6026,http://127.0.0.1:6026,http://localhost:6026
-      AMQP_URL: amqp://${RABBITMQ_USER:?set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq-prod:5672/
+      CORS_ORIGINS: http://192.168.1.190:6026,http://127.0.0.1:6026,http://localhost:6026,*
+      AMQP_URL: ${AMQP_URL}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       EVOLUTION_URL: http://evolution-api:6026
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
