@@ -69,7 +69,7 @@ async def publish(ch, platform="telegram", body=None):
         recipient = {"chat_id": 99} if platform == "telegram" else {"to": "120363295648424210@g.us"}
         body = json.dumps({"id": str(uuid.uuid4()), "version": 1, "notification_platform": platform,
                            "recipient": recipient, "text": "hello",
-                           **({"type": "whatsapp_text"} if platform == "whatsapp" else {})}).encode()
+                           **({"type": "whatsapp_text", "sender": "reminder_engine"} if platform == "whatsapp" else {})}).encode()
     ex = await ch.get_exchange(EXCHANGE)
     await ex.publish(aio_pika.Message(body, delivery_mode=aio_pika.DeliveryMode.PERSISTENT), routing_key=platform)
 
@@ -167,7 +167,7 @@ async def test_whatsapp_test_route_puts_message_on_queue(channel):
     app = create_app(ApiSettings(amqp_url=AMQP_URL, telegram_bot_token=None, evolution_url=None,
                                  evolution_api_key=None, evolution_instance=None))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
-        r = await c.post("/whatsapp/test", json={"to": "919876543210"})
+        r = await c.post("/whatsapp/test", json={"to": "919876543210", "sender": "reminder_engine"})
     assert r.status_code == 202
     q = await channel.get_queue(MAIN_QUEUE)
     msg = None

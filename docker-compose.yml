@@ -11,6 +11,7 @@ services:
       EVOLUTION_URL: http://evolution-api:6026
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-}
+      EVOLUTION_INSTANCE_PUJA: ${EVOLUTION_INSTANCE_PUJA:-}
     depends_on:
       evolution-api:
         condition: service_started
@@ -28,6 +29,7 @@ services:
       EVOLUTION_URL: http://evolution-api:6026
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-}
+      EVOLUTION_INSTANCE_PUJA: ${EVOLUTION_INSTANCE_PUJA:-}
     ports:
       - "6025:6025"
     networks: [default, infra]

@@ -38,12 +38,15 @@ def build_senders(settings: Settings, http: httpx.AsyncClient) -> tuple[dict, di
     for platform in settings.configured_platforms():
         if platform == "telegram":
             senders[platform] = TelegramClient(settings.telegram_bot_token.get_secret_value(), http)
-            rate = settings.telegram_rate_per_sec
+            limiters[platform] = RateLimiter(settings.telegram_rate_per_sec, settings.rate_per_recipient_interval)
         else:
+            instances = settings.evolution_instances()
             senders[platform] = EvolutionClient(settings.evolution_url, settings.evolution_api_key.get_secret_value(),
-                                                settings.evolution_instance, http)
-            rate = settings.whatsapp_rate_per_sec
-        limiters[platform] = RateLimiter(rate, settings.rate_per_recipient_interval)
+                                                instances, http)
+            # Each WhatsApp number gets its own limit (see Handler limiter_key).
+            for sender in instances:
+                limiters[f"{platform}:{sender}"] = RateLimiter(settings.whatsapp_rate_per_sec,
+                                                               settings.rate_per_recipient_interval)
     return senders, limiters
 
 

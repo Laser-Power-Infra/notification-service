@@ -24,7 +24,7 @@ UPDATES = [
 
 def settings(**kw):
     base = dict(amqp_url="amqp://x/", telegram_bot_token=TOKEN, evolution_url="http://evo:8080",
-                evolution_api_key=KEY, evolution_instance="inst")
+                evolution_api_key=KEY, evolution_instance="inst", evolution_instance_puja="Puja Inst")
     base.update(kw)
     return ApiSettings(**base)
 
@@ -75,19 +75,39 @@ async def test_get_whatsapp_groups():
         ])
 
     async with api(handler) as c:
-        r = await c.get("/whatsapp/groups")
+        r = await c.get("/whatsapp/groups", params={"sender": "reminder_engine"})
     assert r.status_code == 200
     assert r.json() == [{"group_id": "120363295648424210@g.us", "name": "Ops alerts", "size": 12, "announce": False}]
     assert str(seen[0].url) == "http://evo:8080/group/fetchAllGroups/inst?getParticipants=false"
     assert seen[0].headers["apikey"] == KEY
 
 
+async def test_whatsapp_groups_for_puja():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=[])
+
+    async with api(handler) as c:
+        r = await c.get("/whatsapp/groups", params={"sender": "puja"})
+    assert r.status_code == 200
+    assert str(seen[0].url) == "http://evo:8080/group/fetchAllGroups/Puja%20Inst?getParticipants=false"
+
+
+@pytest.mark.parametrize("params", [{}, {"sender": "other"}])
+async def test_whatsapp_groups_requires_valid_sender(params):
+    async with api(lambda r: httpx.Response(200, json=[])) as c:
+        r = await c.get("/whatsapp/groups", params=params)
+    assert r.status_code == 422
+
+
 @pytest.mark.parametrize("path, response, detail", [
     ("/telegram/chats", httpx.Response(401, json={"ok": False}), "telegram: 401"),
     ("/telegram/chats", httpx.Response(200, json={"ok": False}), "telegram: unexpected response"),
     ("/telegram/chats", httpx.Response(200, text="<html>"), "telegram: invalid JSON"),
-    ("/whatsapp/groups", httpx.Response(200, json={"status": 404, "error": "Not Found"}), "whatsapp: unexpected response"),
-    ("/whatsapp/groups", httpx.Response(500), "whatsapp: 500"),
+    ("/whatsapp/groups?sender=puja", httpx.Response(200, json={"status": 404, "error": "Not Found"}), "whatsapp: unexpected response"),
+    ("/whatsapp/groups?sender=reminder_engine", httpx.Response(500), "whatsapp: 500"),
 ])
 async def test_upstream_failures_return_502(path, response, detail):
     async with api(lambda r: response) as c:
@@ -107,7 +127,9 @@ async def test_network_error_returns_502_without_secrets():
 
 @pytest.mark.parametrize("path, kw, detail", [
     ("/telegram/chats", {"telegram_bot_token": None}, "telegram not configured"),
-    ("/whatsapp/groups", {"evolution_instance": None}, "whatsapp not configured"),
+    ("/whatsapp/groups?sender=reminder_engine", {"evolution_instance": None}, "whatsapp not configured"),
+    ("/whatsapp/groups?sender=puja", {"evolution_instance_puja": None}, "puja sender not configured"),
+    ("/whatsapp/groups/120363431318894759@g.us/messages?sender=puja", {"evolution_instance_puja": None}, "puja sender not configured"),
 ])
 async def test_not_configured_returns_503(path, kw, detail):
     async with api(lambda r: httpx.Response(200, json=[]), **kw) as c:
@@ -128,8 +150,9 @@ class FakePublish:
 
 @pytest.mark.parametrize("path, payload, platform", [
     ("/telegram/test", {"chat_id": -1004317452395, "text": "<b>hi</b>", "parse_mode": "HTML"}, "telegram"),
-    ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*"}, "whatsapp"),
-    ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "type": "whatsapp_voice"}, "whatsapp"),
+    ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "sender": "reminder_engine"}, "whatsapp"),
+    ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "type": "whatsapp_voice", "sender": "puja"},
+     "whatsapp"),
 ])
 async def test_test_route_publishes_valid_envelope(path, payload, platform):
     pub = FakePublish()
@@ -142,13 +165,13 @@ async def test_test_route_publishes_valid_envelope(path, payload, platform):
     assert r.json() == {"id": str(env.id), "notification_platform": platform}
     assert env.text == payload["text"]
     if platform == "whatsapp":
-        assert env.type == payload.get("type", "whatsapp_text")
+        assert env.type == payload.get("type", "whatsapp_text") and env.sender == payload["sender"]
 
 
 async def test_test_route_default_text():
     pub = FakePublish()
     async with api(lambda r: httpx.Response(500), publish=pub) as c:
-        r = await c.post("/whatsapp/test", json={"to": "120363295648424210@g.us"})
+        r = await c.post("/whatsapp/test", json={"to": "120363295648424210@g.us", "sender": "reminder_engine"})
     assert r.status_code == 202
     assert json.loads(pub.calls[0][1])["text"].startswith("Test message from notifier")
 
@@ -157,8 +180,10 @@ async def test_test_route_default_text():
     ("/telegram/test", {"chat_id": "abc"}),
     ("/telegram/test", {}),
     ("/telegram/test", {"chat_id": 1, "text": "   "}),
-    ("/whatsapp/test", {"to": "+91 98765-43210"}),
-    ("/whatsapp/test", {"to": "919876543210", "text": "x" * 65537}),
+    ("/whatsapp/test", {"to": "+91 98765-43210", "sender": "puja"}),
+    ("/whatsapp/test", {"to": "919876543210"}),
+    ("/whatsapp/test", {"to": "919876543210", "sender": "other"}),
+    ("/whatsapp/test", {"to": "919876543210", "text": "x" * 65537, "sender": "puja"}),
 ])
 async def test_test_route_rejects_bad_input(path, payload):
     pub = FakePublish()
@@ -203,7 +228,7 @@ async def test_get_whatsapp_group_messages_paginates_and_maps():
                                                       "records": pages[body["page"]]}})
 
     async with api(handler) as c:
-        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params={"start": "2026-11-01", "end": "2026-11-20"})
+        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params={"start": "2026-11-01", "end": "2026-11-20", "sender": "puja"})
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["count"] == 3 and data["group_id"] == GROUP
@@ -224,20 +249,20 @@ async def test_get_whatsapp_group_messages_paginates_and_maps():
 ])
 async def test_get_whatsapp_group_messages_rejects_bad_range(params, detail):
     async with api(lambda r: httpx.Response(500)) as c:
-        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params=params)
+        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params={**params, "sender": "reminder_engine"})
     assert r.status_code == 422 and r.json() == {"detail": detail}
 
 
 async def test_get_whatsapp_group_messages_rejects_non_group():
     async with api(lambda r: httpx.Response(500)) as c:
         r = await c.get("/whatsapp/groups/919999999999@s.whatsapp.net/messages",
-                        params={"start": "2026-11-01", "end": "2026-11-02"})
+                        params={"start": "2026-11-01", "end": "2026-11-02", "sender": "reminder_engine"})
     assert r.status_code == 422
 
 
 async def test_get_whatsapp_group_messages_upstream_error():
     async with api(lambda r: httpx.Response(200, json={"error": "x"})) as c:
-        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params={"start": "2026-11-01", "end": "2026-11-02"})
+        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params={"start": "2026-11-01", "end": "2026-11-02", "sender": "reminder_engine"})
     assert r.status_code == 502 and r.json() == {"detail": "whatsapp: unexpected response"}
 
 
@@ -254,7 +279,7 @@ async def test_get_whatsapp_group_messages_optional_range(params, expected):
         return httpx.Response(200, json={"messages": {"pages": 1, "records": []}})
 
     async with api(handler) as c:
-        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params=params)
+        r = await c.get(f"/whatsapp/groups/{GROUP}/messages", params={**params, "sender": "reminder_engine"})
     assert r.status_code == 200 and r.json()["count"] == 0
     ts = seen[0]["where"].get("messageTimestamp")
     assert (ts and (ts["gte"], ts["lte"])) == expected

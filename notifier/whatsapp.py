@@ -33,12 +33,18 @@ def classify_evolution(status: int, body: object) -> SendResult:
 
 
 class EvolutionClient:
-    def __init__(self, base_url: str, api_key: str, instance: str, http: httpx.AsyncClient):
-        self._url = f"{base_url.rstrip('/')}/message/{{}}/{quote(instance, safe='')}"
+    def __init__(self, base_url: str, api_key: str, instances: dict[str, str | None], http: httpx.AsyncClient):
+        """instances: from Settings.evolution_instances()."""
+        self._base = base_url.rstrip('/')
+        self._instances = instances
         self._headers = {"apikey": api_key}
         self._http = http
 
     async def send(self, env: WhatsAppEnvelope) -> SendResult:
+        instance = self._instances.get(env.sender)
+        if not instance:
+            return Permanent(f"{env.sender} sender not configured")
+        url = f"{self._base}/message/{{}}/{quote(instance, safe='')}"
         if env.type == "whatsapp_voice":
             try:
                 mp3 = await voice.speak(env.text)
@@ -50,7 +56,7 @@ class EvolutionClient:
         else:
             endpoint, payload, timeout = "sendText", {"number": env.recipient.to, "text": env.text}, httpx.USE_CLIENT_DEFAULT
         try:
-            resp = await self._http.post(self._url.format(endpoint), json=payload, headers=self._headers,
+            resp = await self._http.post(url.format(endpoint), json=payload, headers=self._headers,
                                          timeout=timeout)
         except Exception as e:  # never surface exception text: keep logs free of secrets
             return Retryable(f"network error: {type(e).__name__}")
