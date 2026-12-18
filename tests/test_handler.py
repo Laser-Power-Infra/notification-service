@@ -14,9 +14,9 @@ def body(id=None, text="hi"):
     }).encode()
 
 
-def wa_body(to="919876543210"):
+def wa_body(to="919876543210", sender="reminder_engine"):
     return json.dumps({"id": str(uuid.uuid4()), "version": 1, "notification_platform": "whatsapp",
-                       "type": "whatsapp_text", "recipient": {"to": to}, "text": "hi"}).encode()
+                       "type": "whatsapp_text", "sender": sender, "recipient": {"to": to}, "text": "hi"}).encode()
 
 
 class FakeSender:
@@ -171,11 +171,14 @@ async def test_unconfigured_platform_dropped():
 async def test_dispatches_by_platform():
     tg, wa, pub = FakeSender(), FakeSender(Ok("WA1")), FakePublisher()
     tl, wl = FakeLimiter(), FakeLimiter()
-    h = Handler({"telegram": tg, "whatsapp": wa}, {"telegram": tl, "whatsapp": wl}, pub, sleep=no_sleep)
+    pl = FakeLimiter()
+    h = Handler({"telegram": tg, "whatsapp": wa},
+                {"telegram": tl, "whatsapp:reminder_engine": wl, "whatsapp:puja": pl}, pub, sleep=no_sleep)
     await h.handle(wa_body("+919876543210"), {})
     await h.handle(body(), {})
     assert (tg.calls, wa.calls) == (1, 1)
-    assert tl.keys == ["7"] and wl.keys == ["919876543210"]
+    await h.handle(wa_body("919876543210", sender="puja"), {})
+    assert tl.keys == ["7"] and wl.keys == ["919876543210"] and pl.keys == ["919876543210"]
 
 
 async def test_short_429_waits_inline_and_resends():

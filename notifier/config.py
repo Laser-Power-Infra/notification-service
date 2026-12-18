@@ -16,7 +16,8 @@ class ApiSettings(BaseSettings):
     telegram_bot_token: SecretStr | None = None
     evolution_url: str | None = None
     evolution_api_key: SecretStr | None = None
-    evolution_instance: str | None = None
+    evolution_instance: str | None = None  # sender "reminder_engine"
+    evolution_instance_puja: str | None = None  # sender "puja"; optional
     log_level: str = "INFO"
     # Browser origins allowed to call the API (the Evolution Manager's "My Endpoints" panel), comma-separated.
     cors_origins: str = "http://127.0.0.1:6026,http://localhost:6026,http://127.0.0.1:8080,http://localhost:8080"
@@ -26,6 +27,10 @@ class ApiSettings(BaseSettings):
 
     def configured_platforms(self) -> list[str]:
         return [p for p in _REQUIRED if not self.missing_for(p)]
+
+    def evolution_instances(self) -> dict[str, str | None]:
+        """WhatsApp envelope sender -> Evolution instance name (None if that sender is not set up)."""
+        return {"reminder_engine": self.evolution_instance, "puja": self.evolution_instance_puja}
 
 
 class Settings(ApiSettings):

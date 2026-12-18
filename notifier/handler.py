@@ -124,7 +124,7 @@ class Handler:
 
     async def _send(self, env: AnyEnvelope) -> SendResult:
         sender = self._senders[env.notification_platform]
-        limiter = self._limiters[env.notification_platform]
+        limiter = self._limiters[limiter_key(env)]
         await limiter.acquire(env.recipient_key())
         result = await sender.send(env)
         if (isinstance(result, Retryable) and result.retry_after is not None
@@ -133,6 +133,13 @@ class Handler:
             await limiter.acquire(env.recipient_key())
             result = await sender.send(env)
         return result
+
+
+def limiter_key(env: AnyEnvelope) -> str:
+    # WhatsApp is limited per sending number, so Puja's messages do not slow the Reminder Engine's.
+    if env.notification_platform == "whatsapp":
+        return f"whatsapp:{env.sender}"
+    return env.notification_platform
 
 
 def _log(outcome: str, id: UUID | None, platform: str | None, recipient: str | None, attempt: int,

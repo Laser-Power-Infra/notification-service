@@ -66,7 +66,7 @@ def test_max_length_text_ok():
 
 def wa_body(**overrides):
     data = {"id": str(uuid.uuid4()), "version": 1, "notification_platform": "whatsapp",
-            "type": "whatsapp_text", "recipient": {"to": "120363295648424210@g.us"}, "text": "*hi*"}
+            "type": "whatsapp_text", "sender": "reminder_engine", "recipient": {"to": "120363295648424210@g.us"}, "text": "*hi*"}
     data.update(overrides)
     return json.dumps(data).encode()
 
@@ -94,7 +94,7 @@ def test_whatsapp_recipient_rejected(to):
 
 @pytest.mark.parametrize("overrides", [
     {"text": ""}, {"text": "  \n"}, {"text": "x" * 65537}, {"parse_mode": "HTML"},
-    {"recipient": {"to": "919876543210", "x": 1}}, {"type": None}, {"type": "voice"},
+    {"recipient": {"to": "919876543210", "x": 1}}, {"type": None}, {"type": "voice"}, {"sender": None}, {"sender": "other"},
 ])
 def test_whatsapp_invalid(overrides):
     with pytest.raises(ValidationError):
@@ -105,6 +105,12 @@ def test_whatsapp_type_is_required():
     with pytest.raises(ValidationError):
         parse_envelope(json.dumps({k: v for k, v in json.loads(wa_body()).items() if k != "type"}))
     assert parse_envelope(wa_body(type="whatsapp_voice")).type == "whatsapp_voice"
+
+
+def test_whatsapp_sender_is_required():
+    with pytest.raises(ValidationError):
+        parse_envelope(json.dumps({k: v for k, v in json.loads(wa_body()).items() if k != "sender"}))
+    assert parse_envelope(wa_body(sender="puja")).sender == "puja"
 
 
 def test_whatsapp_long_text_ok():

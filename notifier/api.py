@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ValidationError
 
 from notifier.config import ApiSettings
-from notifier.envelope import TelegramEnvelope, WhatsAppEnvelope
+from notifier.envelope import Sender, TelegramEnvelope, WhatsAppEnvelope
 from notifier.topology import EXCHANGE
 
 DEFAULT_TEST_TEXT = "Test message from notifier ✅"
@@ -53,6 +53,7 @@ class WhatsAppTest(BaseModel):
     to: str
     text: str = DEFAULT_TEST_TEXT
     type: Literal["whatsapp_text", "whatsapp_voice"] = "whatsapp_text"
+    sender: Sender
 
 
 class TestAccepted(BaseModel):
@@ -233,12 +234,19 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
             raise HTTPException(502, "telegram: unexpected response")
         return telegram_chats(body["result"])
 
+    def instance_path(sender: Sender) -> str:
+        name = settings.evolution_instances()[sender]
+        if not name:
+            raise HTTPException(503, f"{sender} sender not configured")
+        return quote(name, safe="")
+
+    sender_query = Query(..., description="Which WhatsApp number to read: reminder_engine or puja.")
+
     @app.get("/whatsapp/groups", response_model=list[WhatsAppGroup])
-    async def get_whatsapp_groups(request: Request) -> list[WhatsAppGroup]:
-        """Groups the connected WhatsApp account is in; group_id goes in recipient.to."""
+    async def get_whatsapp_groups(request: Request, sender: Sender = sender_query) -> list[WhatsAppGroup]:
+        """Groups the sender's WhatsApp account is in; group_id goes in recipient.to."""
         require("whatsapp")
-        url = (f"{settings.evolution_url.rstrip('/')}/group/fetchAllGroups/"
-               f"{quote(settings.evolution_instance, safe='')}")
+        url = f"{settings.evolution_url.rstrip('/')}/group/fetchAllGroups/{instance_path(sender)}"
         body = await _get_json(request.app.state.http, "whatsapp", url,
                                params={"getParticipants": "false"},
                                headers={"apikey": settings.evolution_api_key.get_secret_value()})
@@ -249,6 +257,7 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
     @app.get("/whatsapp/groups/{group_id}/messages", response_model=WhatsAppMessages)
     async def get_whatsapp_group_messages(
         request: Request, group_id: str,
+        sender: Sender = sender_query,
         start: str | None = Query(None, description="From, e.g. 2026-11-01 or 2026-11-01T09:00 (India time unless "
                                                     "an offset is given). Omit for no lower limit."),
         end: str | None = Query(None, description="To, inclusive; a bare date covers the whole day. "
@@ -265,8 +274,7 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
         hi = _range_bound(end, end=True) if end else None
         if lo and hi and lo > hi:
             raise HTTPException(422, "start must be before end")
-        url = (f"{settings.evolution_url.rstrip('/')}/chat/findMessages/"
-               f"{quote(settings.evolution_instance, safe='')}")
+        url = f"{settings.evolution_url.rstrip('/')}/chat/findMessages/{instance_path(sender)}"
         headers = {"apikey": settings.evolution_api_key.get_secret_value()}
         where: dict = {"key": {"remoteJid": group_id}}
         if lo or hi:
@@ -317,7 +325,8 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
     @app.post("/whatsapp/test", status_code=202, response_model=TestAccepted)
     async def whatsapp_test(req: WhatsAppTest) -> TestAccepted:
         """Publish a test notification through RabbitMQ; follow its id in the worker log."""
-        return await publish_test(WhatsAppEnvelope, "whatsapp", {"to": req.to}, text=req.text, type=req.type)
+        return await publish_test(WhatsAppEnvelope, "whatsapp", {"to": req.to}, text=req.text, type=req.type,
+                                  sender=req.sender)
 
     return app
 

@@ -15,7 +15,7 @@ RabbitMQ comes from the infrastructure repo (`rabbitmq-prod` on the external `in
 | Lookup API docs | http://127.0.0.1:6025/docs (LAN: http://192.168.1.190:6025/docs) |
 | Evolution manager | http://127.0.0.1:6026/manager (LAN: http://192.168.1.190:6026/manager) |
 
-Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE`, `RABBITMQ_USER` / `RABBITMQ_PASSWORD` (the infra RabbitMQ login) and `POSTGRES_USER` / `POSTGRES_PASSWORD` (the infra Postgres login, used by Evolution; create database `evolution` there first). URL-encode special characters in passwords. `EVOLUTION_API_KEY` is a value you choose (any long random string); Evolution starts with it as its global key. Compose refuses to start without it.
+Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_PUJA` (optional), `RABBITMQ_USER` / `RABBITMQ_PASSWORD` (the infra RabbitMQ login) and `POSTGRES_USER` / `POSTGRES_PASSWORD` (the infra Postgres login, used by Evolution; create database `evolution` there first). URL-encode special characters in passwords. `EVOLUTION_API_KEY` is a value you choose (any long random string); Evolution starts with it as its global key. Compose refuses to start without it.
 
 ## Link WhatsApp (once)
 
@@ -26,7 +26,7 @@ Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`,
 ## Find recipient IDs
 
 - Telegram: `GET http://127.0.0.1:6025/telegram/chats`. Message the bot first (in groups send `/start@<bot>`); only the last ~24 h are visible. If `migrated_to` is set, the group was upgraded: use that ID.
-- WhatsApp groups: `GET http://127.0.0.1:6025/whatsapp/groups`, use `group_id`. Individual chats: phone number with country code, digits only.
+- WhatsApp groups: `GET http://127.0.0.1:6025/whatsapp/groups?sender=reminder_engine` (or `sender=puja`), use `group_id`; only groups that number is in are listed. `sender` is required here and on `/whatsapp/groups/{group_id}/messages`. Individual chats: phone number with country code, digits only.
 
 ## Publish
 
@@ -40,11 +40,15 @@ Telegram:
 WhatsApp:
 
     {"id": "<uuid>", "version": 1, "notification_platform": "whatsapp", "type": "whatsapp_text",
-     "recipient": {"to": "120363295648424210@g.us"}, "text": "*Hi*"}
+     "sender": "reminder_engine", "recipient": {"to": "120363295648424210@g.us"}, "text": "*Hi*"}
 
 `type` is required for WhatsApp; a message without it is dropped as invalid.
 - `whatsapp_text`: sent as a normal text message.
 - `whatsapp_voice`: the text is read out in the voice `hi-IN-SwaraNeural` (Hindi female; Microsoft neural voice through the free `edge-tts` package, needs internet) and sent as a WhatsApp voice note (Evolution `sendWhatsAppAudio`). The voice is set in `notifier/voice.py`.
+
+`sender` is required for WhatsApp and picks the number it is sent from; a message without it is dropped as invalid.
+- `reminder_engine`: the instance in `EVOLUTION_INSTANCE`.
+- `puja`: the instance in `EVOLUTION_INSTANCE_PUJA` (optional; if unset, `puja` messages are dropped as "puja sender not configured").
 
 Use a new `id` per notification; repeated ids are skipped as duplicates.
 
@@ -53,6 +57,7 @@ Use a new `id` per notification; repeated ids are skipped as duplicates.
 There are two queues: `notifications` (all platforms) and `notifications.retry`.
 
 - Temporary failures (network, 5xx, rate limits) are retried every `RETRY_INTERVAL_SECONDS` (5) up to `MAX_RETRIES` (12) times, about one minute. After that the message is deleted.
+- WhatsApp sends at most `WHATSAPP_RATE_PER_SEC` (2) messages per second per sending number, so `reminder_engine` and `puja` do not slow each other down.
 - Permanent failures (invalid payload, unknown platform, platform not configured, wrong chat id, bot blocked, invalid WhatsApp number) are deleted immediately.
 - Every outcome is logged by the `notifier` service with the message `id`: `sent`, `retry`, `dropped` (with `error`), or `duplicate`. WhatsApp lines also carry `type`; a failed voice conversion shows as `voice error: ...` and is retried.
 
@@ -60,9 +65,9 @@ There are two queues: `notifications` (all platforms) and `notifications.retry`.
 
     curl -X POST http://127.0.0.1:6025/telegram/test -H 'content-type: application/json' -d '{"chat_id": -1004317452395}'
     curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210"}'
-    curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210", "type": "whatsapp_voice"}'
+    curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210", "type": "whatsapp_voice", "sender": "reminder_engine"}'
 
-Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`, default `whatsapp_text`), publish through RabbitMQ and return `202` with the `id`. Follow it with `docker compose logs -f notifier`.
+Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`, default `whatsapp_text`; WhatsApp requires `sender`), publish through RabbitMQ and return `202` with the `id`. Follow it with `docker compose logs -f notifier`.
 
 ## Develop
 

@@ -11,6 +11,7 @@ services:
       EVOLUTION_URL: http://evolution-api:6026
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-}
+      EVOLUTION_INSTANCE_PUJA: ${EVOLUTION_INSTANCE_PUJA:-}
       # Enquiry follow-up replies to the armouring dashboard (notifier/replies.py); off unless both are set.
       DASHBOARD_INBOUND_URL: ${DASHBOARD_INBOUND_URL:-}
       DASHBOARD_JOB_SECRET: ${DASHBOARD_JOB_SECRET:-}
@@ -31,6 +32,7 @@ services:
       EVOLUTION_URL: http://evolution-api:6026
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-}
+      EVOLUTION_INSTANCE_PUJA: ${EVOLUTION_INSTANCE_PUJA:-}
     ports:
       - "6025:6025"
     networks: [default, infra]

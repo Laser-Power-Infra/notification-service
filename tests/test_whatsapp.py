@@ -13,13 +13,13 @@ from notifier.whatsapp import EvolutionClient, classify_evolution
 KEY = "EVO-SECRET-KEY"
 
 
-def env(to="+919876543210", type="whatsapp_text"):
-    return WhatsAppEnvelope(id=uuid.uuid4(), version=1, notification_platform="whatsapp", type=type,
+def env(to="+919876543210", type="whatsapp_text", sender="reminder_engine"):
+    return WhatsAppEnvelope(id=uuid.uuid4(), version=1, notification_platform="whatsapp", type=type, sender=sender,
                             recipient=WhatsAppRecipient(to=to), text="*hi*")
 
 
 def client(handler, base="http://evo:8080/"):
-    return EvolutionClient(base, KEY, "my inst", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    return EvolutionClient(base, KEY, {"reminder_engine": "my inst", "puja": "Puja Agarwal Whatsapp"}, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
 async def test_sends_expected_request():
@@ -35,6 +35,24 @@ async def test_sends_expected_request():
     assert str(req.url) == "http://evo:8080/message/sendText/my%20inst"
     assert req.headers["apikey"] == KEY
     assert json.loads(req.content) == {"number": "919876543210", "text": "*hi*"}
+
+
+
+async def test_sender_picks_instance():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(201, json={"key": {"id": "P1"}})
+
+    assert await client(handler).send(env(sender="puja")) == Ok("P1")
+    assert str(seen[0].url) == "http://evo:8080/message/sendText/Puja%20Agarwal%20Whatsapp"
+
+
+async def test_unconfigured_sender_is_permanent():
+    c = EvolutionClient("http://evo", KEY, {"reminder_engine": "my inst", "puja": None},
+                        httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(201))))
+    assert await c.send(env(sender="puja")) == Permanent("puja sender not configured")
 
 
 @pytest.mark.parametrize("status, body, expected", [
