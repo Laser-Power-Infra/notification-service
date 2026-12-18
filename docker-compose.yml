@@ -55,7 +55,7 @@ services:
       # Not global: only an instance switched on with POST /rabbitmq/set/<instance> (just reminder-bot) publishes, to queue
       # "<instance>.messages.upsert" on exchange "evolution".
       RABBITMQ_ENABLED: ${EVOLUTION_RABBITMQ_ENABLED:-false}
-      RABBITMQ_URI: ${EVOLUTION_RABBITMQ_URI:-}
+      RABBITMQ_URI: ${AMQP_URL:-}
       RABBITMQ_EXCHANGE_NAME: evolution
       RABBITMQ_GLOBAL_ENABLED: "false"
     ports:
