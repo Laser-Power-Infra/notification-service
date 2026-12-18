@@ -42,6 +42,7 @@ def amqp_publisher(amqp_url: str) -> Publish:
     return publish
 
 
+
 class TelegramTest(BaseModel):
     chat_id: int
     text: str = DEFAULT_TEST_TEXT
