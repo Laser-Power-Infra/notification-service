@@ -107,9 +107,9 @@ def test_whatsapp_type_is_required():
     assert parse_envelope(wa_body(type="whatsapp_voice")).type == "whatsapp_voice"
 
 
-def test_whatsapp_sender_is_required():
-    with pytest.raises(ValidationError):
-        parse_envelope(json.dumps({k: v for k, v in json.loads(wa_body()).items() if k != "sender"}))
+def test_whatsapp_sender_defaults_to_reminder_engine():
+    body = {k: v for k, v in json.loads(wa_body(sender="puja")).items() if k != "sender"}
+    assert parse_envelope(json.dumps(body)).sender == "reminder_engine"
     assert parse_envelope(wa_body(sender="puja")).sender == "puja"
 
 
