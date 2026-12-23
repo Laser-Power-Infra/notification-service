@@ -54,7 +54,7 @@ class WhatsAppEnvelope(_Strict):
     version: Literal[1]
     notification_platform: Literal["whatsapp"]
     type: Literal["whatsapp_text", "whatsapp_voice"]  # voice: the text is read out as a WhatsApp voice note
-    sender: Sender
+    sender: Sender = "reminder_engine"  # left out by the publisher = the reminder number, never a dropped message
     recipient: WhatsAppRecipient
     text: Annotated[str, Field(min_length=1, max_length=65536), AfterValidator(_not_blank)]
 

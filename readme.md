@@ -46,7 +46,7 @@ WhatsApp:
 - `whatsapp_text`: sent as a normal text message.
 - `whatsapp_voice`: the text is read out in the voice `hi-IN-SwaraNeural` (Hindi female; Microsoft neural voice through the free `edge-tts` package, needs internet) and sent as a WhatsApp voice note (Evolution `sendWhatsAppAudio`). The voice is set in `notifier/voice.py`.
 
-`sender` is required for WhatsApp and picks the number it is sent from; a message without it is dropped as invalid.
+`sender` picks the WhatsApp number a message is sent from; a message without it is sent as `reminder_engine`. Any other value is dropped as invalid.
 - `reminder_engine`: the instance in `EVOLUTION_INSTANCE`.
 - `puja`: the instance in `EVOLUTION_INSTANCE_PUJA` (optional; if unset, `puja` messages are dropped as "puja sender not configured").
 
