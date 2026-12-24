@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 from urllib.parse import quote
 
 import httpx
@@ -7,6 +8,10 @@ import httpx
 from notifier import voice
 from notifier.envelope import WhatsAppEnvelope
 from notifier.results import Ok, Permanent, Retryable, SendResult
+
+log = logging.getLogger("notifier")
+
+MAX_FILE_BYTES = 25 * 2**20  # a bigger file goes out as a link; Evolution takes it as base64 inside one JSON request
 
 
 def _detail(body: dict) -> str:
@@ -45,19 +50,52 @@ class EvolutionClient:
         if not instance:
             return Permanent(f"{env.sender} sender not configured")
         url = f"{self._base}/message/{{}}/{quote(instance, safe='')}"
+        number, text = env.recipient.to, env.text
         if env.type == "whatsapp_voice":
             try:
                 mp3 = await voice.speak(env.text)
             except Exception as e:
                 return Retryable(f"voice error: {type(e).__name__}")
             # encoding: Evolution converts the MP3 into a WhatsApp voice note (mic icon); that takes a few seconds.
-            endpoint, payload, timeout = "sendWhatsAppAudio", {
-                "number": env.recipient.to, "audio": base64.b64encode(mp3).decode(), "encoding": True}, 60
-        else:
-            endpoint, payload, timeout = "sendText", {"number": env.recipient.to, "text": env.text}, httpx.USE_CLIENT_DEFAULT
+            return await self._post(url.format("sendWhatsAppAudio"), {
+                "number": number, "audio": base64.b64encode(mp3).decode(), "encoding": True}, 60)
+        if env.type == "whatsapp_document":
+            file = await self._fetch(env.file_url)
+            if isinstance(file, bytes):
+                # No mimetype: Evolution works it out from the fileName extension.
+                result = await self._post(url.format("sendMedia"), {
+                    "number": number, "mediatype": "document", "fileName": env.file_name, "caption": env.text,
+                    "media": base64.b64encode(file).decode()}, 120)
+                if isinstance(result, Ok):
+                    return result
+                file = result.reason
+            # The file did not go out: send the caption with the link, so the recipient still gets it.
+            log.warning("notification", extra={"fields": {"outcome": "link_instead_of_file", "id": env.id,
+                                                          "error": file}})
+            text = f"{env.text}\n{env.file_url}"
+        return await self._post(url.format("sendText"), {"number": number, "text": text})
+
+    async def _fetch(self, file_url: str) -> bytes | str:
+        """The file's bytes, or the reason it cannot be sent as a file."""
         try:
-            resp = await self._http.post(url.format(endpoint), json=payload, headers=self._headers,
-                                         timeout=timeout)
+            async with self._http.stream("GET", file_url, follow_redirects=True, timeout=60) as resp:
+                if resp.status_code != 200:
+                    return f"file download: {resp.status_code}"
+                # A share link that needs a login answers 200 with a web page; that is not the file.
+                if resp.headers.get("content-type", "").startswith("text/html"):
+                    return "file download: got a web page, not a file"
+                data = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    data += chunk
+                    if len(data) > MAX_FILE_BYTES:
+                        return f"file download: larger than {MAX_FILE_BYTES // 2**20} MB"
+                return bytes(data)
+        except Exception as e:  # type name only: the URL can carry a signed token
+            return f"file download: {type(e).__name__}"
+
+    async def _post(self, url: str, payload: dict, timeout=httpx.USE_CLIENT_DEFAULT) -> SendResult:
+        try:
+            resp = await self._http.post(url, json=payload, headers=self._headers, timeout=timeout)
         except Exception as e:  # never surface exception text: keep logs free of secrets
             return Retryable(f"network error: {type(e).__name__}")
         try:

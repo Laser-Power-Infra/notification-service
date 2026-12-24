@@ -2,7 +2,8 @@ import re
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, field_validator
+from pydantic import (AfterValidator, BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, field_validator,
+                      model_validator)
 
 
 def _not_blank(v: str) -> str:
@@ -53,10 +54,20 @@ class WhatsAppEnvelope(_Strict):
     id: UUID
     version: Literal[1]
     notification_platform: Literal["whatsapp"]
-    type: Literal["whatsapp_text", "whatsapp_voice"]  # voice: the text is read out as a WhatsApp voice note
+    # voice: the text is read out as a WhatsApp voice note; document: the file at file_url is sent, text is its caption
+    type: Literal["whatsapp_text", "whatsapp_voice", "whatsapp_document"]
     sender: Sender = "reminder_engine"  # left out by the publisher = the reminder number, never a dropped message
     recipient: WhatsAppRecipient
     text: Annotated[str, Field(min_length=1, max_length=65536), AfterValidator(_not_blank)]
+    file_url: Annotated[str, Field(pattern=r"^https?://\S+$", max_length=2048)] | None = None
+    file_name: Annotated[str, Field(min_length=1, max_length=255)] | None = None  # shown in the chat, e.g. report.xlsx
+
+    @model_validator(mode="after")
+    def _check_file(self):
+        document = self.type == "whatsapp_document"
+        if document != (self.file_url is not None) or document != (self.file_name is not None):
+            raise ValueError("file_url and file_name are required for whatsapp_document and not allowed otherwise")
+        return self
 
     def recipient_key(self) -> str:
         return self.recipient.to

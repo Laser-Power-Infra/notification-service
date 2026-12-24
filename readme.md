@@ -45,6 +45,7 @@ WhatsApp:
 `type` is required for WhatsApp; a message without it is dropped as invalid.
 - `whatsapp_text`: sent as a normal text message.
 - `whatsapp_voice`: the text is read out in the voice `hi-IN-SwaraNeural` (Hindi female; Microsoft neural voice through the free `edge-tts` package, needs internet) and sent as a WhatsApp voice note (Evolution `sendWhatsAppAudio`). The voice is set in `notifier/voice.py`.
+- `whatsapp_document`: a file (Excel, PDF, ...) with `text` as its caption. Add `"file_url": "https://..."` (a link the notifier can download without a login) and `"file_name": "report.xlsx"` (the name shown in the chat; keep the extension). The notifier downloads the file and sends it (Evolution `sendMedia`). If the download or the file send fails, or the file is over 25 MB, the recipient gets the caption followed by the link as a normal text message instead, and the log has a `link_instead_of_file` line with the reason. `file_url` and `file_name` are only allowed with this type.
 
 `sender` picks the WhatsApp number a message is sent from; a message without it is sent as `reminder_engine`. Any other value is dropped as invalid.
 - `reminder_engine`: the instance in `EVOLUTION_INSTANCE`.
@@ -66,8 +67,9 @@ There are two queues: `notifications` (all platforms) and `notifications.retry`.
     curl -X POST http://127.0.0.1:6025/telegram/test -H 'content-type: application/json' -d '{"chat_id": -1004317452395}'
     curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210"}'
     curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210", "type": "whatsapp_voice", "sender": "reminder_engine"}'
+    curl -X POST http://127.0.0.1:6025/whatsapp/test -H 'content-type: application/json' -d '{"to": "919876543210", "type": "whatsapp_document", "sender": "reminder_engine", "text": "Daily report", "file_url": "https://example.com/report.xlsx", "file_name": "report.xlsx"}'
 
-Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`, default `whatsapp_text`; WhatsApp requires `sender`), publish through RabbitMQ and return `202` with the `id`. Follow it with `docker compose logs -f notifier`.
+Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`, default `whatsapp_text`, and `file_url` + `file_name` for `whatsapp_document`; WhatsApp requires `sender`), publish through RabbitMQ and return `202` with the `id`. Follow it with `docker compose logs -f notifier`.
 
 ## Develop
 

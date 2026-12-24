@@ -168,6 +168,8 @@ class FakePublish:
     ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "sender": "reminder_engine"}, "whatsapp"),
     ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "type": "whatsapp_voice", "sender": "puja"},
      "whatsapp"),
+    ("/whatsapp/test", {"to": "+919876543210", "text": "*hi*", "type": "whatsapp_document", "sender": "puja",
+                        "file_url": "https://files.test/report.xlsx", "file_name": "report.xlsx"}, "whatsapp"),
 ])
 async def test_test_route_publishes_valid_envelope(path, payload, platform):
     pub = FakePublish()
@@ -181,6 +183,7 @@ async def test_test_route_publishes_valid_envelope(path, payload, platform):
     assert env.text == payload["text"]
     if platform == "whatsapp":
         assert env.type == payload.get("type", "whatsapp_text") and env.sender == payload["sender"]
+        assert (env.file_url, env.file_name) == (payload.get("file_url"), payload.get("file_name"))
 
 
 async def test_test_route_default_text():
@@ -199,6 +202,9 @@ async def test_test_route_default_text():
     ("/whatsapp/test", {"to": "919876543210"}),
     ("/whatsapp/test", {"to": "919876543210", "sender": "other"}),
     ("/whatsapp/test", {"to": "919876543210", "text": "x" * 65537, "sender": "puja"}),
+    ("/whatsapp/test", {"to": "919876543210", "sender": "puja", "type": "whatsapp_document"}),
+    ("/whatsapp/test", {"to": "919876543210", "sender": "puja", "file_url": "https://files.test/a.xlsx",
+                        "file_name": "a.xlsx"}),
 ])
 async def test_test_route_rejects_bad_input(path, payload):
     pub = FakePublish()

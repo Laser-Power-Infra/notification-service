@@ -98,7 +98,7 @@ class Handler:
             return
 
         platform, key = env.notification_platform, env.recipient_key()
-        kind = getattr(env, "type", None)  # whatsapp_text / whatsapp_voice; None for Telegram
+        kind = getattr(env, "type", None)  # whatsapp_text / _voice / _document; None for Telegram
         if platform not in self._senders:
             _log("dropped", env.id, platform, key, attempt, f"{platform} not configured", type=kind)
             return

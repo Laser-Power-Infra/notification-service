@@ -101,6 +101,28 @@ def test_whatsapp_invalid(overrides):
         parse_envelope(wa_body(**overrides))
 
 
+DOC = {"type": "whatsapp_document", "file_url": "https://files.test/a/report.xlsx?sig=1", "file_name": "report.xlsx"}
+
+
+def test_whatsapp_document_ok():
+    env = parse_envelope(wa_body(**DOC))
+    assert (env.type, env.file_url, env.file_name, env.text) == (DOC["type"], DOC["file_url"], "report.xlsx", "*hi*")
+    assert parse_envelope(env.model_dump_json()) == env  # what the test route publishes parses back
+    text = parse_envelope(wa_body())
+    assert parse_envelope(text.model_dump_json()) == text and text.file_url is None
+
+
+@pytest.mark.parametrize("overrides", [
+    {**DOC, "file_url": None}, {**DOC, "file_name": None}, {**DOC, "file_name": ""},
+    {**DOC, "file_url": "ftp://files.test/a.xlsx"}, {**DOC, "file_url": "https://files.test/a b.xlsx"},
+    {**DOC, "file_url": "report.xlsx"}, {**DOC, "text": ""},
+    {**DOC, "type": "whatsapp_text"}, {**DOC, "type": "whatsapp_voice"}, {"file_name": "report.xlsx"},
+])
+def test_whatsapp_document_invalid(overrides):
+    with pytest.raises(ValidationError):
+        parse_envelope(wa_body(**overrides))
+
+
 def test_whatsapp_type_is_required():
     with pytest.raises(ValidationError):
         parse_envelope(json.dumps({k: v for k, v in json.loads(wa_body()).items() if k != "type"}))
