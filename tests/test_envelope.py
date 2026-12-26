@@ -123,6 +123,25 @@ def test_whatsapp_document_invalid(overrides):
         parse_envelope(wa_body(**overrides))
 
 
+B64 = {"type": "whatsapp_document", "file_base64": "JVBERi0xLjQK", "file_name": "Auction.pdf"}
+
+
+def test_whatsapp_document_as_base64():
+    env = parse_envelope(wa_body(**B64))
+    assert (env.file_base64, env.file_name, env.file_url) == ("JVBERi0xLjQK", "Auction.pdf", None)
+    assert parse_envelope(env.model_dump_json()) == env
+
+
+@pytest.mark.parametrize("overrides", [
+    {**B64, "file_url": DOC["file_url"]},  # both: one or the other
+    {**B64, "file_name": None}, {**B64, "file_base64": ""},
+    {**B64, "type": "whatsapp_text"}, {"file_base64": "JVBERi0xLjQK"},
+])
+def test_whatsapp_document_as_base64_invalid(overrides):
+    with pytest.raises(ValidationError):
+        parse_envelope(wa_body(**overrides))
+
+
 def test_whatsapp_type_is_required():
     with pytest.raises(ValidationError):
         parse_envelope(json.dumps({k: v for k, v in json.loads(wa_body()).items() if k != "type"}))

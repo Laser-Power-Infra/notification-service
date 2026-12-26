@@ -179,6 +179,21 @@ async def test_document_falls_back_to_caption_and_link(file_response, media_resp
     assert "SIGNED" not in reason
 
 
+async def test_document_as_base64_is_sent_without_a_download():
+    c, seen = doc_client(boom)
+    assert await c.send(env(type="whatsapp_document", file_base64="JVBERi0xLjQK", file_name="Auction.pdf", sender="puja")) == Ok("sendMedia")
+    [send] = seen  # nothing fetched
+    assert str(send.url) == "http://evo:8080/message/sendMedia/Puja%20Agarwal%20Whatsapp"
+    assert json.loads(send.content) == {"number": "919876543210", "mediatype": "document", "fileName": "Auction.pdf",
+                                        "caption": "*hi*", "media": "JVBERi0xLjQK"}
+
+
+async def test_document_as_base64_that_fails_sends_the_caption():
+    c, seen = doc_client(boom, httpx.Response(400, json={"error": "bad media"}))
+    assert await c.send(env(type="whatsapp_document", file_base64="eA==", file_name="a.pdf")) == Ok("sendText")
+    assert json.loads(seen[-1].content) == {"number": "919876543210", "text": "*hi*"}
+
+
 async def test_document_when_evolution_is_down_is_retried():
     c = client(lambda r: httpx.Response(200, content=b"ok") if r.url.host == "files.test" else httpx.Response(502))
     assert await c.send(doc()) == Retryable("502")

@@ -60,19 +60,24 @@ class EvolutionClient:
             return await self._post(url.format("sendWhatsAppAudio"), {
                 "number": number, "audio": base64.b64encode(mp3).decode(), "encoding": True}, 60)
         if env.type == "whatsapp_document":
-            file = await self._fetch(env.file_url)
-            if isinstance(file, bytes):
+            # file_base64: the publisher sent the file itself; file_url: it is downloaded here.
+            if env.file_base64 is not None:
+                media, reason = env.file_base64, None
+            else:
+                file = await self._fetch(env.file_url)
+                media, reason = (base64.b64encode(file).decode(), None) if isinstance(file, bytes) else (None, file)
+            if media is not None:
                 # No mimetype: Evolution works it out from the fileName extension.
                 result = await self._post(url.format("sendMedia"), {
                     "number": number, "mediatype": "document", "fileName": env.file_name, "caption": env.text,
-                    "media": base64.b64encode(file).decode()}, 120)
+                    "media": media}, 120)
                 if isinstance(result, Ok):
                     return result
-                file = result.reason
-            # The file did not go out: send the caption with the link, so the recipient still gets it.
+                reason = result.reason
+            # The file did not go out: send the caption (with the link, when there is one), so the recipient still gets it.
             log.warning("notification", extra={"fields": {"outcome": "link_instead_of_file", "id": env.id,
-                                                          "error": file}})
-            text = f"{env.text}\n{env.file_url}"
+                                                          "error": reason}})
+            text = f"{env.text}\n{env.file_url}" if env.file_url else env.text
         return await self._post(url.format("sendText"), {"number": number, "text": text})
 
     async def _fetch(self, file_url: str) -> bytes | str:
