@@ -51,6 +51,14 @@ WhatsApp:
 - `reminder_engine`: the instance in `EVOLUTION_INSTANCE`.
 - `puja`: the instance in `EVOLUTION_INSTANCE_PUJA` (optional; if unset, `puja` messages are dropped as "puja sender not configured").
 
+- `whatsapp_delete`: deletes for everyone a message this sender sent earlier: `"message_id": "<WhatsApp id>"` and `recipient.to` = the chat it went to; no `text`. WhatsApp allows it for about 2 days after sending.
+
+Optional WhatsApp fields:
+- `recipient.to` may also be `"group:<group name>"` (e.g. `group:CEEBUILD ORDERS`, case-insensitive): the notifier looks the name up in the groups the sending number is in (list kept 10 min). An unknown name is dropped as `group not found`.
+- `"mention": ["919876543210", ...]` (text and document): tags these people in a group; put `@919876543210` in the text where the tag should show.
+- `"quoted_id": "<WhatsApp id>"` (text only): the message goes as a reply quoting that earlier message of this sender in the same chat.
+- `"result_queue": "<queue name>"` and `"ref": "<your own id>"`: after the final outcome the notifier publishes `{"id", "ref", "status": "sent" | "failed", "message_id", "error", "to"}` to that queue (default exchange, not persistent). Retries send nothing; only the end result. If the queue does not exist the result is dropped and the notification is still done. `message_id` is the WhatsApp id (needed to quote, delete or match replies later). Used by the Ceebuild app, which waits for it.
+
 Use a new `id` per notification; repeated ids are skipped as duplicates.
 
 ## Queues and retries

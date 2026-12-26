@@ -197,3 +197,69 @@ async def test_document_as_base64_that_fails_sends_the_caption():
 async def test_document_when_evolution_is_down_is_retried():
     c = client(lambda r: httpx.Response(200, content=b"ok") if r.url.host == "files.test" else httpx.Response(502))
     assert await c.send(doc()) == Retryable("502")
+
+
+def capture(response=None):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if request.url.path.startswith("/group/fetchAllGroups/"):
+            return httpx.Response(200, json=[{"id": "120363000000000001@g.us", "subject": "CEEBUILD ORDERS"},
+                                             {"id": "120363000000000002@g.us", "subject": "Ceebuild Factory "}])
+        return response or httpx.Response(201, json={"key": {"id": "M1"}})
+    return seen, handler
+
+
+async def test_mention_is_sent_for_v1_and_v2():
+    seen, h = capture()
+    assert await client(h).send(env(to="120363000000000001@g.us", mention=["919876543210"])) == Ok("M1")
+    assert json.loads(seen[0].content) == {"number": "120363000000000001@g.us", "text": "*hi*",
+                                           "mentioned": ["919876543210"],
+                                           "options": {"mentions": {"mentioned": ["919876543210"]}}}
+
+
+async def test_document_carries_mention():
+    seen, h = capture()
+    await client(h).send(env(type="whatsapp_document", file_name="a.pdf", file_base64="QQ==", mention=["919876543210"]))
+    assert json.loads(seen[0].content)["mentioned"] == ["919876543210"]
+
+
+async def test_reply_quotes_the_earlier_message():
+    seen, h = capture()
+    await client(h).send(env(to="919876543210", quoted_id="Q1"))
+    body = json.loads(seen[0].content)
+    key = {"id": "Q1", "remoteJid": "919876543210@s.whatsapp.net", "fromMe": True}
+    assert body["quoted"] == {"key": key, "message": {"conversation": ""}}
+    assert body["options"]["quoted"] == {"key": key}
+
+
+async def test_delete_for_everyone():
+    seen, h = capture(httpx.Response(200, json={"status": "ok"}))
+    e = WhatsAppEnvelope(id=uuid.uuid4(), version=1, notification_platform="whatsapp", type="whatsapp_delete",
+                         recipient=WhatsAppRecipient(to="120363000000000001@g.us"), message_id="M9")
+    assert await client(h).send(e) == Ok(None)
+    assert seen[0].method == "DELETE"
+    assert str(seen[0].url) == "http://evo:8080/chat/deleteMessageForEveryone/my%20inst"
+    assert json.loads(seen[0].content) == {"id": "M9", "remoteJid": "120363000000000001@g.us", "fromMe": True}
+
+
+async def test_group_name_is_resolved_once_and_cached():
+    seen, h = capture()
+    c = client(h)
+    assert await c.send(env(to="group:ceebuild orders")) == Ok("M1")
+    assert await c.send(env(to="group:CEEBUILD FACTORY")) == Ok("M1")
+    paths = [r.url.path for r in seen]
+    assert paths.count("/group/fetchAllGroups/my inst") == 1
+    assert json.loads(seen[1].content)["number"] == "120363000000000001@g.us"
+    assert json.loads(seen[2].content)["number"] == "120363000000000002@g.us"
+
+
+async def test_unknown_group_name_is_permanent():
+    seen, h = capture()
+    assert await client(h).send(env(to="group:No Such Group")) == Permanent("group not found: No Such Group")
+
+
+async def test_group_list_failure_is_retryable():
+    c = client(lambda r: httpx.Response(500, json={}))
+    assert isinstance(await c.send(env(to="group:CEEBUILD ORDERS")), Retryable)

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from notifier.envelope import AnyEnvelope, parse_envelope
+from notifier.envelope import AnyEnvelope, parse_envelope, result_target
 from notifier.results import Ok, Permanent, Retryable, SendResult
 
 log = logging.getLogger("notifier")
@@ -95,12 +95,15 @@ class Handler:
             if b'"channel"' in body:  # most likely producer mistake after the field rename
                 reason += ' (field "channel" was renamed to "notification_platform")'
             _log("dropped", None, None, None, attempt, reason)
+            id, ref, queue = result_target(body)
+            await self._result(queue, id, ref, "failed", error=reason)
             return
 
         platform, key = env.notification_platform, env.recipient_key()
         kind = getattr(env, "type", None)  # whatsapp_text / _voice / _document; None for Telegram
         if platform not in self._senders:
             _log("dropped", env.id, platform, key, attempt, f"{platform} not configured", type=kind)
+            await self._result_for(env, "failed", error=f"{platform} not configured")
             return
 
         if env.id in self._sent or env.id in self._inflight:
@@ -114,13 +117,32 @@ class Handler:
             if isinstance(action, Ack):
                 self._sent.add(env.id)
                 _log("sent", env.id, platform, key, attempt, message_id=result.message_id, type=kind)
+                await self._result_for(env, "sent", message_id=result.message_id)
             elif isinstance(action, Retry):
                 await self._publisher.retry(body, headers, action.attempt)
                 _log("retry", env.id, platform, key, attempt, action.reason, type=kind)
             else:
                 _log("dropped", env.id, platform, key, attempt, action.reason, type=kind)
+                await self._result_for(env, "failed", error=action.reason)
         finally:
             self._inflight.discard(env.id)
+
+    async def _result_for(self, env: AnyEnvelope, status: str, *, message_id: str | None = None,
+                          error: str | None = None) -> None:
+        await self._result(getattr(env, "result_queue", None), str(env.id), getattr(env, "ref", None), status,
+                           message_id=message_id, error=error, to=env.recipient_key())
+
+    async def _result(self, queue: str | None, id: str | None, ref: str | None, status: str, *,
+                      message_id: str | None = None, error: str | None = None, to: str | None = None) -> None:
+        """Tell the publisher the final outcome. Best effort: a lost result never fails or repeats the send."""
+        if not queue:
+            return
+        payload = {"id": id, "ref": ref, "status": status, "message_id": message_id, "error": error, "to": to}
+        try:
+            await self._publisher.result(queue, payload)
+        except Exception as e:  # type only: keep logs free of payload data
+            log.warning("notification", extra={"fields": {"outcome": "result_not_published", "id": id,
+                                                          "error": type(e).__name__}})
 
     async def _send(self, env: AnyEnvelope) -> SendResult:
         sender = self._senders[env.notification_platform]

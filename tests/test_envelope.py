@@ -179,3 +179,39 @@ def test_old_channel_field_rejected():
 def test_unknown_platform_rejected():
     with pytest.raises(ValidationError):
         parse_envelope(body(notification_platform="sms"))
+
+
+def _wa(**over):
+    import json as _j
+    import uuid as _u
+    data = {"id": str(_u.uuid4()), "version": 1, "notification_platform": "whatsapp", "type": "whatsapp_text",
+            "recipient": {"to": "919876543210"}, "text": "hi"}
+    data.update(over)
+    return _j.dumps({k: v for k, v in data.items() if v is not None})
+
+
+def test_new_whatsapp_fields_parse():
+    from notifier.envelope import parse_envelope
+    e = parse_envelope(_wa(mention=["919876543210"], quoted_id="Q1", result_queue="ceebuild.wa.results.x1", ref="42",
+                           recipient={"to": "group:CEEBUILD ORDERS"}))
+    assert e.mention == ["919876543210"] and e.quoted_id == "Q1" and e.ref == "42"
+    assert e.recipient.group_name == "CEEBUILD ORDERS"
+
+
+def test_delete_needs_message_id_and_no_text():
+    import pytest as _p
+    from pydantic import ValidationError
+    from notifier.envelope import parse_envelope
+    assert parse_envelope(_wa(type="whatsapp_delete", text=None, message_id="M1")).message_id == "M1"
+    for bad in (_wa(type="whatsapp_delete", message_id="M1"), _wa(type="whatsapp_delete", text=None),
+                _wa(message_id="M1"), _wa(text=None), _wa(type="whatsapp_voice", mention=["919876543210"]),
+                _wa(type="whatsapp_voice", quoted_id="Q"), _wa(result_queue="bad queue"), _wa(mention=["12"])):
+        with _p.raises(ValidationError):
+            parse_envelope(bad)
+
+
+def test_result_target_from_an_invalid_body():
+    from notifier.envelope import result_target
+    assert result_target('{"id": "a", "ref": "7", "result_queue": "q.1", "junk": 1}') == ("a", "7", "q.1")
+    assert result_target('{"result_queue": "bad queue"}') == (None, None, None)
+    assert result_target(b"not json") == (None, None, None)

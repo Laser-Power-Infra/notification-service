@@ -212,3 +212,65 @@ async def test_old_channel_field_gets_rename_hint(caplog):
     assert tg.calls == 0
     errors = [r.fields.get("error", "") for r in caplog.records if hasattr(r, "fields")]
     assert any('field "channel" was renamed to "notification_platform"' in e for e in errors)
+
+
+class ResultPublisher(FakePublisher):
+    def __init__(self, fail=False):
+        super().__init__()
+        self.results, self.fail = [], fail
+
+    async def result(self, queue, payload):
+        if self.fail:
+            raise RuntimeError("broker down")
+        self.results.append((queue, payload))
+
+
+def wa_result_body(**over):
+    data = {"id": str(uuid.uuid4()), "version": 1, "notification_platform": "whatsapp", "type": "whatsapp_text",
+            "recipient": {"to": "919876543210"}, "text": "hi", "result_queue": "cb.results", "ref": "77"}
+    data.update(over)
+    return json.dumps(data).encode()
+
+
+def wa_handler(*results, pub=None, max_retries=12):
+    pub = pub or ResultPublisher()
+    h = Handler({"whatsapp": FakeSender(*results)}, {"whatsapp:reminder_engine": FakeLimiter()}, pub,
+                max_retries=max_retries, sleep=no_sleep)
+    return h, pub
+
+
+async def test_result_published_when_sent():
+    h, pub = wa_handler(Ok("WAID1"))
+    b = wa_result_body()
+    await h.handle(b, {})
+    queue, payload = pub.results[0]
+    assert queue == "cb.results"
+    assert payload == {"id": json.loads(b)["id"], "ref": "77", "status": "sent", "message_id": "WAID1", "error": None,
+                       "to": "919876543210"}
+
+
+async def test_result_published_when_dropped_not_when_retried():
+    h, pub = wa_handler(Retryable("503"))
+    await h.handle(wa_result_body(), {})
+    assert pub.results == [] and pub.retries == [2]
+    h, pub = wa_handler(Permanent("400 bad number"))
+    await h.handle(wa_result_body(), {})
+    assert pub.results[0][1]["status"] == "failed" and pub.results[0][1]["error"] == "400 bad number"
+
+
+async def test_result_for_invalid_envelope():
+    h, pub = wa_handler()
+    await h.handle(wa_result_body(type="whatsapp_fax", id="x-1"), {})
+    assert pub.results[0][0] == "cb.results" and pub.results[0][1]["status"] == "failed"
+    assert pub.results[0][1]["ref"] == "77" and pub.results[0][1]["id"] == "x-1"
+
+
+async def test_result_publish_failure_does_not_fail_the_message():
+    h, pub = wa_handler(Ok("W"), pub=ResultPublisher(fail=True))
+    await h.handle(wa_result_body(), {})  # no exception = acked
+
+
+async def test_no_result_queue_no_result():
+    h, pub = wa_handler(Ok("W"))
+    await h.handle(wa_body(), {})
+    assert pub.results == []

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -45,6 +46,14 @@ class Publisher:
                              content_type="application/json", delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
                              expiration=self._interval),
             routing_key=RETRY_QUEUE,
+        )
+
+    async def result(self, queue: str, payload: dict) -> None:
+        """The outcome of one message, to the queue its publisher named (result_queue). mandatory=False: when that
+        queue is gone (publisher restarted) the broker drops it instead of returning it, so the send stays acked."""
+        await self._channel.default_exchange.publish(
+            aio_pika.Message(json.dumps(payload).encode(), content_type="application/json"),
+            routing_key=queue, mandatory=False,
         )
 
 
