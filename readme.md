@@ -89,3 +89,44 @@ Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`
 ## Replies to the armouring dashboard
 
 With `DASHBOARD_INBOUND_URL` (https://armouring-dashboard-v1.vercel.app/api/whatsapp/inbound) and `DASHBOARD_JOB_SECRET` (the dashboard's JOB_SECRET) in `.env`, the worker reads every one-to-one text the WhatsApp in `EVOLUTION_INSTANCE` receives (every 30 s, `REPLIES_EVERY_SECONDS`) and posts it to the dashboard, which keeps only replies to its enquiry follow-ups (`notifier/replies.py`). Groups and our own messages are never sent. Restart the worker after setting them: `docker compose up -d --build notifier`.
+
+## Webhook service (WhatsApp messages to our apps)
+
+Evolution allows one webhook per instance. So each instance points at this small Rust service (`webhook/`, about 3 MB of memory, a 41 MB image), and the service sends each wanted message on to every app registered for that instance:
+
+    POST /webhook/<instance>      Authorization: Bearer <JOB_SECRET>
+
+The apps are a list in the code, `ROUTES` in `webhook/src/main.rs`: the instance, who the messages are from (the numbers in `WEBHOOK_FROM_<SENDER>`), and the app's address. One instance may have many lines.
+
+| Instance | From | Goes to | Used for |
+|---|---|---|---|
+| `puja` | `hr` (`WEBHOOK_FROM_HR`) | `LASER_BUSINESS_FLOW_APP_BASEURL` + `/api/webhook/whatsapp/hr-puja` (the armouring dashboard) | A CV that HR sends to Puja becomes a candidate in HR > Recruitment |
+
+A one-to-one message from one of the sender's numbers is answered `202` at once and sent on as it came, with the same `Authorization` header. A failure to connect, a `5xx` or a `429` is tried again after 5 s, 30 s and 120 s; any other answer is final. Everything else (another sender, a group, our own message, any other event) is answered `200` and dropped here, so nothing else of that WhatsApp leaves this machine. A message still being sent when the service restarts is lost (kept in memory only).
+
+In `.env`:
+
+- `DASHBOARD_JOB_SECRET`: the dashboard's JOB_SECRET (already here for the replies). The service checks it on what Evolution sends and sends it on to the app. Not set = every request is refused.
+- `LASER_BUSINESS_FLOW_APP_BASEURL`: the app's address, e.g. `https://armouring-dashboard-v1.vercel.app`. Not set = a wanted message is answered `503`, and Evolution sends it again later.
+- `WEBHOOK_FROM_HR`: HR's WhatsApp numbers, comma-separated (the last 10 digits are compared). Not set = nothing is sent on.
+
+Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (one line per message sent on: where to, message id, try, status; never the message itself).
+
+Point the instance that receives the messages (Puja's, the name in `EVOLUTION_INSTANCE_PUJA`) at its address here, once. The `puja` in the address is the name in `ROUTES`, whatever the instance is called in Evolution. An instance has one webhook, so look at what it has now first:
+
+    curl "$EVOLUTION_URL/webhook/find/<instance>" -H "apikey: $EVOLUTION_API_KEY"
+
+Then set it. "Webhook by events" must stay off (it adds the event to the address) and base64 must be on (the file then comes inside the message, as `data.message.base64`). Evolution sends the headers as they are written here:
+
+    curl -X POST "$EVOLUTION_URL/webhook/set/<instance>" -H "apikey: $EVOLUTION_API_KEY" -H 'content-type: application/json' -d '{
+      "webhook": {"enabled": true, "url": "http://webhook:6027/webhook/puja", "byEvents": false, "base64": true,
+                  "headers": {"Authorization": "Bearer <JOB_SECRET>"}, "events": ["MESSAGES_UPSERT"]}}'
+
+If the instance already pointed somewhere else, that use stops until that app is added to `ROUTES`. With base64 on, Evolution fetches every photo, video and file that WhatsApp receives to build its webhook; all but the sender's are dropped by this service. A file over about 3 MB does not reach an app on Vercel (it takes 4.5 MB a request); the log shows `413`.
+
+Try it without WhatsApp (a text has no file, so the dashboard answers "no file in the message"; the log line shows status 200):
+
+    curl -X POST http://127.0.0.1:6027/webhook/puja -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
+      -d '{"event": "messages.upsert", "data": {"key": {"remoteJid": "<an HR number>@s.whatsapp.net", "id": "TEST1"}, "message": {"conversation": "hello"}}}'
+
+Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed).

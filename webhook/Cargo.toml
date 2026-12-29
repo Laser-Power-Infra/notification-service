@@ -1,0 +1,18 @@
+[package]
+name = "webhook"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1", features = ["rt", "net", "macros", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Small binary = fewer resident code pages. Speed is not a goal here.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

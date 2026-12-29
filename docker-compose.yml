@@ -38,6 +38,20 @@ services:
     networks: [default, infra]
     restart: unless-stopped
 
+  # Each Evolution instance's one webhook points here (/webhook/<instance>); its messages are sent on to the apps registered
+  # for that instance (webhook/src/main.rs; readme "Webhook service").
+  # Evolution reaches it inside this network as http://webhook:6027; the published port is only for a test with curl on this machine.
+  webhook:
+    build: ./webhook
+    init: true # the service handles no signals itself: without this a stop waits 10 s
+    environment:
+      JOB_SECRET: ${DASHBOARD_JOB_SECRET:-}
+      LASER_BUSINESS_FLOW_APP_BASEURL: ${LASER_BUSINESS_FLOW_APP_BASEURL:-}
+      WEBHOOK_FROM_HR: ${WEBHOOK_FROM_HR:-}
+    ports:
+      - "127.0.0.1:6027:6027"
+    restart: unless-stopped
+
   evolution-api:
     image: evoapicloud/evolution-api:latest
     environment:
