@@ -88,4 +88,4 @@ Both accept an optional `text` (Telegram also `parse_mode`; WhatsApp also `type`
 
 ## Replies to the armouring dashboard
 
-With `DASHBOARD_INBOUND_URL` (https://armouring-dashboard-v1.vercel.app/api/whatsapp/inbound) and `DASHBOARD_JOB_SECRET` (the dashboard's JOB_SECRET) in `.env`, the worker reads every one-to-one text the WhatsApp in `EVOLUTION_INSTANCE` receives (every 30 s, `REPLIES_EVERY_SECONDS`) and posts it to the dashboard, which keeps only replies to its enquiry follow-ups (`notifier/replies.py`). Groups and our own messages are never sent. Restart the worker after setting them: `docker compose up -d --build notifier`.
+With `DASHBOARD_INBOUND_URL` (https://laserpower.lasercables.com/api/whatsapp/inbound) and `DASHBOARD_JOB_SECRET` (the dashboard's JOB_SECRET) in `.env`, the worker reads every one-to-one text the WhatsApp in `EVOLUTION_INSTANCE` receives (every 30 s, `REPLIES_EVERY_SECONDS`) and posts it to the dashboard, which keeps only replies to its enquiry follow-ups (`notifier/replies.py`). Groups and our own messages are never sent. Restart the worker after setting them: `docker compose up -d --build notifier`.
