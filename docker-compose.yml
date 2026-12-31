@@ -39,7 +39,9 @@ services:
     restart: unless-stopped
 
   evolution-api:
-    image: evoapicloud/evolution-api:latest
+    # Fixed version, never "latest": since 17-Dec-26 latest is 2.4.0, which answers 503 to every send until its licence is activated.
+    # 2.3.8 repairs received messages that come hours or days late (2.3.7 loses its connection about every 50 minutes).
+    image: evoapicloud/evolution-api:v2.3.8
     environment:
       SERVER_URL: http://localhost:6026
       SERVER_PORT: "6026"
