@@ -45,7 +45,7 @@ services:
     restart: unless-stopped
 
   # Each Evolution instance's one webhook points here (/webhook/<instance>); its messages are sent on by the rules made on
-  # this service's own page, http://<this machine>:6028 (readme "Webhook service").
+  # this service's own page, http://<this machine>:6029 (readme "Webhook service").
   # Evolution reaches it inside this network as http://webhook:6027. The page is published on this machine only, unless
   # WEBHOOK_BIND=0.0.0.0 in .env opens it to the network.
   webhook:
@@ -62,9 +62,9 @@ services:
       MESSAGES_DATABASE_URL: ${MESSAGES_DATABASE_URL:-}
     volumes:
       - webhook_data:/data
-    # Host port 6028: 6027 on the server is the curing photo service.
+    # Host port 6029: 6027 on the server is the curing photo service.
     ports:
-      - "${WEBHOOK_BIND:-127.0.0.1}:6028:6027"
+      - "${WEBHOOK_BIND:-127.0.0.1}:6029:6027"
     restart: unless-stopped
 
   evolution-api:

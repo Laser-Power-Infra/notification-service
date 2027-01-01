@@ -106,7 +106,7 @@ With `MESSAGES_DATABASE_URL`, every message (also our own typed on the phone, an
 
 Limits of saving: with the database down, Evolution 2.3.8 tries about 10 times over about 20 minutes, in memory, then the message is lost. A file over about 30 MB is refused before it is read, so that message is not saved.
 
-The page, at `http://127.0.0.1:6028` on this machine, has three tabs:
+The page, at `http://127.0.0.1:6029` on this machine, has three tabs:
 
 | Tab | Shows | Does |
 |---|---|---|
@@ -130,7 +130,7 @@ In `.env`:
 - `EVOLUTION_API_KEY` (already here) and `EVOLUTION_URL` (default `http://evolution-api:6026`): for the Instances tab and the list of groups. Not set = rules still work, and the webhook is set by hand (below).
 - `MESSAGES_DATABASE_URL`: the Postgres every message is saved in (`postgres://user:password@host:5432/database`; add `?sslmode=require` for a hosted one). Not set = nothing is saved. On the server use the direct or session-mode address, not a transaction-pooled one (for example port 6543 at Supabase); the MCP service on Vercel may use the pooled one. Percent-encode special characters in the password, `$` included (compose reads `$` in `.env`). `sslmode=require` encrypts without checking the certificate; use `verify-full` where the host has a public CA. The login must be allowed to create a table in `public` on the first save.
 - `WEBHOOK_URL`: this service's address as Evolution reaches it; default `http://webhook:6027`, right when both run from this compose file.
-- `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6028:127.0.0.1:6028 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
+- `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6029:127.0.0.1:6029 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
 
 Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (one line per message sent on: rule, message id, try, status; never the message itself).
 
@@ -145,7 +145,7 @@ With base64 on, Evolution fetches every photo, video and file that WhatsApp rece
 
 Try a rule without WhatsApp (a text has no file, so the dashboard answers "no file in the message"; Recent shows it as taken):
 
-    curl -X POST http://127.0.0.1:6028/webhook/<instance> -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
+    curl -X POST http://127.0.0.1:6029/webhook/<instance> -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
       -d '{"event": "messages.upsert", "data": {"key": {"remoteJid": "<a number of the rule>@s.whatsapp.net", "id": "TEST1"}, "message": {"conversation": "hello"}}}'
 
 Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed; the database tests run only with `TEST_DATABASE_URL`, a throwaway Postgres). The page is one file, `webhook/src/ui.html`, built into the program.

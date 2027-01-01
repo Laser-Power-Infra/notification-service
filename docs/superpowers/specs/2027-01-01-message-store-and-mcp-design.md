@@ -35,7 +35,7 @@ Webhook service:
 - Saves our own messages too, when Evolution posts them.
 - Database down: answers 503, so Evolution posts the message again, and nothing is forwarded twice.
 - `MESSAGES_DATABASE_URL` not set: works as today, saves nothing, and says so in the log at start.
-- Published on port 6028 of the server; 6027 there belongs to the curing photo service. Inside the compose network it stays `http://webhook:6027`.
+- Published on port 6029 of the server; 6027 there belongs to the curing photo service. Inside the compose network it stays `http://webhook:6027`.
 
 MCP service:
 

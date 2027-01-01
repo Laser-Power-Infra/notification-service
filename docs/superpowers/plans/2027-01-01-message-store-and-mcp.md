@@ -15,7 +15,7 @@
 - MCP has exactly two tools: `read_messages`, `send_message`.
 - Sender is the constant `md_sir_ai`; instance is the constant `MD Sir AI`. Neither is a tool input or a setting.
 - Settings: `MESSAGES_DATABASE_URL` (both services), `AMQP_URL`, `MCP_KEY` (MCP). No secret in code, logs, errors or tool results.
-- Webhook host port 6028; container port and internal address stay `6027`.
+- Webhook host port 6029; container port and internal address stay `6027`.
 - File contents (base64) are never saved.
 - `MCP_KEY` unset or shorter than 32 characters refuses everything: it is typed on a public page that has no try limit.
 - The MCP never creates or changes the table: its database login may be read-only.
@@ -89,8 +89,8 @@ CREATE INDEX IF NOT EXISTS whatsapp_messages_sent ON whatsapp_messages (instance
   `docker run -d --rm --name msgtest-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine`, then
   `TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres cargo test`. Expected: the new tests FAIL.
 - [ ] **Step 6: Implement `Store` and the `take` change; rerun.** Expected: all PASS, including every older test.
-- [ ] **Step 7: Settings and docs.** Compose, `webhook` service: `MESSAGES_DATABASE_URL: ${MESSAGES_DATABASE_URL:-}`, port `"${WEBHOOK_BIND:-127.0.0.1}:6028:6027"`, comment that 6027 on the server is the curing photo service. Readme: saving, the setting, port 6028 in every host address and curl. Internal `http://webhook:6027` stays.
-- [ ] **Step 8: Check** `docker compose config` (with dummy required values) shows 6028 to 6027, and `docker build webhook` succeeds.
+- [ ] **Step 7: Settings and docs.** Compose, `webhook` service: `MESSAGES_DATABASE_URL: ${MESSAGES_DATABASE_URL:-}`, port `"${WEBHOOK_BIND:-127.0.0.1}:6029:6027"`, comment that 6027 on the server is the curing photo service. Readme: saving, the setting, port 6029 in every host address and curl. Internal `http://webhook:6027` stays.
+- [ ] **Step 8: Check** `docker compose config` (with dummy required values) shows 6029 to 6027, and `docker build webhook` succeeds.
 - [ ] **Step 9: Commit** `Webhook service: save every message in Postgres (MESSAGES_DATABASE_URL)`.
 
 ### Task 2: MCP service
@@ -171,7 +171,7 @@ CREATE INDEX IF NOT EXISTS whatsapp_messages_sent ON whatsapp_messages (instance
 
 - [ ] **Step 1 (user):** new database; `MESSAGES_DATABASE_URL` (direct or session-mode address) in the server's `.env`; push approved, and the branch merged and pushed first.
 - [ ] **Step 2:** on 192.168.1.190: `git pull`, `docker compose up -d --build --no-deps notifier api webhook`. Check `/whatsapp/groups` in the API docs lists `md_sir_ai`, and the webhook log shows `"saves_messages": true`.
-- [ ] **Step 3:** on the webhook page (port 6028), Instances > `MD Sir AI` > Point here. Touch no other instance, make no rule.
+- [ ] **Step 3:** on the webhook page (port 6029), Instances > `MD Sir AI` > Point here. Touch no other instance, make no rule.
 - [ ] **Step 4:** the user sends a WhatsApp to MD AI; its row appears.
 - [ ] **Step 5 (user):** Vercel project with root directory `mcp`, framework Go, the three settings (read-only database login advised).
 - [ ] **Step 6:** `/health` answers; a call without the key gets 401; `read_messages` shows the message of step 4.
