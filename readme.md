@@ -132,7 +132,7 @@ In `.env`:
 - `WEBHOOK_URL`: this service's address as Evolution reaches it; default `http://webhook:6027`, right when both run from this compose file.
 - `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6029:127.0.0.1:6029 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
 
-Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (one line per message sent on: rule, message id, try, status; never the message itself).
+Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (at start: whether the database can be used and where the table is; then for each call from Evolution: whether the message was saved and the answer given; for each message sent on: rule, message id, try, status; never the message itself).
 
 What "Point here" sets, for doing it by hand. An instance has one webhook, so look at what it has first; "Webhook by events" must stay off (it adds the event to the address) and base64 must be on (the file then comes inside the message, as `data.message.base64`):
 

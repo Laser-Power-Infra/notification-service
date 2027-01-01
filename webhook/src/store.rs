@@ -41,15 +41,28 @@ impl Store {
         tx.commit().await
     }
 
-    /// Saves a message once: the same one posted again changes nothing.
-    pub async fn save(&self, instance: &str, row: &Row) -> Result<(), sqlx::Error> {
-        let late = |_| sqlx::Error::Io(std::io::ErrorKind::TimedOut.into());
-        tokio::time::timeout(self.limit, self.insert(instance, row)).await.map_err(late)?
+    /// Makes the table when it is not there, and says where it is ("database.schema"): the MCP server must look in the same place.
+    pub async fn check(&self) -> Result<String, sqlx::Error> {
+        self.in_time(async {
+            self.ready.get_or_try_init(|| self.create()).await?;
+            sqlx::query_scalar("SELECT concat(current_database(), '.', current_schema())").fetch_one(&self.pool).await
+        })
+        .await
     }
 
-    async fn insert(&self, instance: &str, row: &Row) -> Result<(), sqlx::Error> {
+    /// Saves a message once: the same one posted again changes nothing and gives false.
+    pub async fn save(&self, instance: &str, row: &Row) -> Result<bool, sqlx::Error> {
+        self.in_time(self.insert(instance, row)).await
+    }
+
+    async fn in_time<T>(&self, work: impl std::future::Future<Output = Result<T, sqlx::Error>>) -> Result<T, sqlx::Error> {
+        let late = |_| sqlx::Error::Io(std::io::ErrorKind::TimedOut.into());
+        tokio::time::timeout(self.limit, work).await.map_err(late)?
+    }
+
+    async fn insert(&self, instance: &str, row: &Row) -> Result<bool, sqlx::Error> {
         self.ready.get_or_try_init(|| self.create()).await?;
-        sqlx::query(
+        let done = sqlx::query(
             "INSERT INTO whatsapp_messages (instance, chat_id, message_id, is_group, from_me, sender, sender_name, type, text, file_name, sent_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, to_timestamp($11)) ON CONFLICT DO NOTHING",
         )
@@ -66,7 +79,7 @@ impl Store {
         .bind(row.sent_at as f64)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(done.rows_affected() == 1)
     }
 }
 

@@ -19,16 +19,18 @@ use std::{
     env, fs,
     path::{Path as FilePath, PathBuf},
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Request, State},
     http::{
-        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE},
+        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE},
         HeaderMap, HeaderName, StatusCode,
     },
+    middleware::{from_fn, Next},
+    response::Response,
     routing::{delete, get, post},
     Router,
 };
@@ -408,17 +410,36 @@ fn failed((status, why): (StatusCode, String)) -> Reply {
     reply(status, json!({ "ok": false, "error": why }))
 }
 
+/// One line for every call to /webhook, the refused and the too large ones too: never what is in it.
+async fn seen(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let bytes = req.headers().get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let began = Instant::now();
+    let res = next.run(req).await;
+    let note = match res.status() {
+        StatusCode::UNAUTHORIZED => "the secret is missing or is not DASHBOARD_JOB_SECRET",
+        StatusCode::PAYLOAD_TOO_LARGE => "too large: the message is not saved",
+        _ => "",
+    };
+    log(json!({ "received": path, "bytes": bytes, "status": res.status().as_u16(), "ms": began.elapsed().as_millis() as u64, "note": note }));
+    res
+}
+
 /// What Evolution calls for every message of an instance.
 async fn take(State(app): State<Arc<App>>, Path(instance): Path<String>, headers: HeaderMap, body: Bytes) -> Reply {
     if !authorized(&headers, &app.secret) {
         return refused();
     }
     // saved first: when it cannot be, nothing is sent on, and the 503 has Evolution post it again
-    if let Some((store, row)) = app.store.as_ref().zip(store::row(&body, now() as i64)) {
-        if let Err(e) = store.save(&instance, &row).await {
-            log(json!({ "error": "the message could not be saved", "kind": store::kind_of(&e), "instance": instance, "message_id": row.message_id }));
-            return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "ok": false, "error": "the message could not be saved" }));
-        }
+    match app.store.as_ref().zip(store::row(&body, now() as i64)) {
+        Some((store, row)) => match store.save(&instance, &row).await {
+            Ok(new) => log(json!({ "saved": new, "note": if new { "" } else { "it was there already" }, "instance": instance, "message_id": row.message_id, "type": row.kind, "group": row.is_group, "from_me": row.from_me })),
+            Err(e) => {
+                log(json!({ "error": "the message could not be saved", "kind": store::kind_of(&e), "instance": instance, "message_id": row.message_id }));
+                return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "ok": false, "error": "the message could not be saved" }));
+            }
+        },
+        None => log(json!({ "saved": false, "note": if app.store.is_none() { "MESSAGES_DATABASE_URL is not set" } else { "not a message" }, "instance": instance })),
     }
     let rules: Vec<Rule> = app.rules.lock().unwrap().iter().filter(|r| r.instance == instance).cloned().collect();
     let msg = message(&body);
@@ -630,7 +651,7 @@ fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(page))
         .route("/health", get(|| async { "ok" }))
-        .route("/webhook/{instance}", post(take))
+        .route("/webhook/{instance}", post(take).layer(from_fn(seen)))
         .route("/api/state", get(state))
         .route("/api/rules", post(save_rule))
         .route("/api/rules/{id}", delete(delete_rule))
@@ -651,7 +672,17 @@ async fn main() {
     }
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("the port is free");
     log(json!({ "listening": port }));
-    axum::serve(listener, router(Arc::new(app))).await.expect("the server runs");
+    let app = Arc::new(app);
+    // beside the service, so a slow database does not hold up its start
+    let checked = app.clone();
+    tokio::spawn(async move {
+        let Some(store) = &checked.store else { return log(json!({ "warning": "MESSAGES_DATABASE_URL is not set: no message is saved" })) };
+        match store.check().await {
+            Ok(place) => log(json!({ "database": "ready", "table": format!("{place}.whatsapp_messages") })),
+            Err(e) => log(json!({ "error": "the database cannot be used", "kind": store::kind_of(&e), "note": "tried again with the next message" })),
+        }
+    });
+    axum::serve(listener, router(app)).await.expect("the server runs");
 }
 
 #[cfg(test)]
@@ -1142,6 +1173,16 @@ mod tests {
         assert_eq!((a.0, b.0), (200, 200));
         assert_eq!(post().await.0, 200);
         assert_eq!(saved(&db, &instance).await, [("3EB0TEST01".to_string(), false)]);
+    }
+
+    #[tokio::test]
+    async fn the_check_at_start_says_where_the_table_is_and_a_save_says_whether_it_is_new() {
+        let Some((db, instance)) = database("check") else { return };
+        let store = store::Store::new(&db).unwrap();
+        assert_eq!(store.check().await.unwrap(), "postgres.public");
+        let row = store::row(&upsert(from(HR), 10), 0).unwrap();
+        assert!(store.save(&instance, &row).await.unwrap());
+        assert!(!store.save(&instance, &row).await.unwrap());
     }
 
     #[tokio::test]
