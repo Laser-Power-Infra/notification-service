@@ -155,16 +155,18 @@ A small Go server (`mcp/`) for AI agents, deployed on Vercel and not part of doc
 - `read_messages`: the messages the webhook service saved for the instance `MD Sir AI`, newest first; filtered by chat, sender, text and dates (India time unless an offset is given), 50 at a time and at most 200. It only reads the table.
 - `send_message`: a text to a phone number or a group id, always from the `md_sir_ai` number. It is published to the worker's queue, so `queued` means accepted for sending, not delivered.
 
-The MCP endpoint is `/mcp`; every call needs `Authorization: Bearer <MCP_KEY>`. `GET /health` answers `ok` without it.
+The MCP endpoint is `/mcp`; every call needs `Authorization: Bearer <MCP_KEY>`, or the access token that signing in gives. `GET /health` answers `ok` without it.
 
 Settings (names in `mcp/.env.example`):
 
 - `MESSAGES_DATABASE_URL`: the webhook service's database, reachable from the internet, preferably with a read-only login.
 - `AMQP_URL`: the worker's RabbitMQ at an address reachable from the internet (`amqps://` if it can: the password and messages cross it).
-- `MCP_KEY`: a long random secret, 32 characters or more. Not set or shorter = every request is refused. Changing it disconnects everyone.
+- `MCP_KEY`: a long random secret, 32 characters or more. Not set or shorter = every request is refused. Changing it disconnects everyone, claude.ai too.
 
 Deploy: a Vercel project with the Root Directory `mcp`, the three settings as environment variables, then `vercel --prod` or a push. Connect Claude Code:
 
     claude mcp add --transport http whatsapp https://<project>.vercel.app/mcp --header "Authorization: Bearer <MCP_KEY>"
+
+Connect claude.ai: Settings > Connectors > Add custom connector > `https://<project>.vercel.app/mcp` > Connect, then type the `MCP_KEY` on the page that opens. Only claude.ai and claude.com can sign in this way. Access is renewed by itself; after 30 days without use, connect again. Connections are not stored, so one cannot be cut off alone: change `MCP_KEY` to cut off all.
 
 Develop: `cd mcp && go test ./...`; the database and queue tests run only with `TEST_DATABASE_URL` and `TEST_AMQP_URL` (throwaway Postgres and RabbitMQ). `go run .` listens on `PORT`, default 3000.

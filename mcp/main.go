@@ -73,11 +73,21 @@ func public(err error, otherwise string) error {
 	return told
 }
 
-// authorized wants the key itself as the bearer. A short key refuses everything: it is typed on a public page that has
-// no try limit.
+// minKey is the shortest MCP_KEY taken; a shorter one refuses everything: it is typed on a public page that has no try limit.
+const minKey = 32
+
+func sameKey(given, key string) bool {
+	return len(key) >= minKey && subtle.ConstantTimeCompare([]byte(given), []byte(key)) == 1
+}
+
+// authorized wants the key itself, or an access token from the sign-in, as the bearer.
 func authorized(r *http.Request, key string) bool {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	return ok && len(key) >= 32 && subtle.ConstantTimeCompare([]byte(token), []byte(key)) == 1
+	if !ok {
+		return false
+	}
+	_, signedIn := verify(key, "access", token, time.Now())
+	return signedIn || sameKey(token, key)
 }
 
 type readOutput struct {
@@ -118,8 +128,9 @@ func handler(key string, read readFunc, publish publishFunc) http.Handler {
 		case r.URL.Path == "/health" && r.Method == http.MethodGet:
 			w.Write([]byte("ok"))
 		case r.URL.Path != "/mcp":
-			http.NotFound(w, r)
+			signIn(w, r, key)
 		case !authorized(r, key):
+			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+origin(r)+`/.well-known/oauth-protected-resource"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		default:
 			tools.ServeHTTP(w, r)
@@ -129,7 +140,7 @@ func handler(key string, read readFunc, publish publishFunc) http.Handler {
 
 func main() {
 	key := os.Getenv("MCP_KEY")
-	if len(key) < 32 {
+	if len(key) < minKey {
 		log.Print("MCP_KEY is missing or shorter than 32 characters: every request is refused")
 	}
 	port := cmp.Or(os.Getenv("PORT"), "3000")
