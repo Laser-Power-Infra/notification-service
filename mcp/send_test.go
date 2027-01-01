@@ -62,6 +62,12 @@ func TestPublish(t *testing.T) {
 	}
 	notQueued("no queue is bound", newPublisher(url, unbound)(ctx, []byte(`{}`)))
 	notQueued("no such exchange", newPublisher(url, name+"-missing")(ctx, []byte(`{}`)))
+	// an internal exchange takes nothing from a client: the broker answers 403, as for a user who may not write
+	if err := ch.ExchangeDeclare(name+"-internal", "topic", false, false, true, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer ch.ExchangeDelete(name+"-internal", false, false)
+	notQueued("access refused", newPublisher(url, name+"-internal")(ctx, []byte(`{}`)))
 	// a full queue that refuses more makes the broker nack
 	full, err := ch.QueueDeclare(name+"-full", false, true, true, false, amqp.Table{"x-max-length": 0, "x-overflow": "reject-publish"})
 	if err != nil {

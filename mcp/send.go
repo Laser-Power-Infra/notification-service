@@ -104,7 +104,7 @@ func newPublisher(url, exchange string) publishFunc {
 				if e == nil {
 					return unknown(amqp.ErrClosed)
 				}
-				if e.Code == amqp.NotFound { // no such exchange
+				if e.Code == amqp.NotFound || e.Code == amqp.AccessRefused { // no such exchange, or no right to publish
 					return e
 				}
 				return unknown(e)

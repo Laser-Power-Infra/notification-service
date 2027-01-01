@@ -302,3 +302,13 @@ func TestPageEscapes(t *testing.T) {
 		t.Fatalf("%s", page)
 	}
 }
+
+func TestPageSaysWhereAccessGoes(t *testing.T) {
+	for _, host := range []string{"claude.ai", "claude.com"} {
+		page := get(authorizeURL + "?" + ask("redirect_uri", "https://"+host+"/api/mcp/auth_callback").Encode()).Body.String()
+		want := "Access goes to the Claude account that started this at " + host + ". Continue only if you just pressed Connect yourself."
+		if !strings.Contains(page, want) {
+			t.Errorf("%s: %s", host, page)
+		}
+	}
+}

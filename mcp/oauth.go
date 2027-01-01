@@ -154,6 +154,7 @@ input, button { font: inherit; box-sizing: border-box; width: 100%; padding: .6r
 <h1>Connect Claude to MD AI's WhatsApp</h1>
 {{if .Refused}}<p role="alert">{{.Refused}}</p>
 {{else}}<p>Claude will be able to read the WhatsApp messages of the MD AI number and send messages as MD AI.</p>
+<p>Access goes to the Claude account that started this at {{.Host}}. Continue only if you just pressed Connect yourself.</p>
 <form method="post" action="/oauth/authorize">
 {{range $name, $value := .Ask}}<input type="hidden" name="{{$name}}" value="{{$value}}">
 {{end}}{{if .WrongKey}}<p role="alert">Wrong key</p>
@@ -170,6 +171,7 @@ type pageData struct {
 	Refused  string
 	WrongKey bool
 	Ask      map[string]string
+	Host     string // of the checked redirect_uri
 }
 
 // authorize shows the page (GET) and takes the key from it (POST). Both check the whole request: a POST can come without
@@ -203,7 +205,8 @@ func authorize(w http.ResponseWriter, r *http.Request, key string) {
 	}
 
 	if r.Method == http.MethodGet || !sameKey(form.Get("key"), key) {
-		data := pageData{WrongKey: r.Method == http.MethodPost, Ask: map[string]string{}}
+		back, _ := url.Parse(form.Get("redirect_uri")) // one of callbacks: parses
+		data := pageData{WrongKey: r.Method == http.MethodPost, Ask: map[string]string{}, Host: back.Host}
 		for _, name := range []string{"response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "resource"} {
 			if form.Has(name) {
 				data.Ask[name] = form.Get(name)

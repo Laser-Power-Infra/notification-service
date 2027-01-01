@@ -102,7 +102,9 @@ Evolution allows one webhook per instance. So each instance points at this small
 
 A rule says: a message that one of these numbers writes one-to-one, or that is written in one of these groups, to this instance's WhatsApp goes, as it came, to this address. One instance may have many rules, and each rule that wants a message gets it. Everything else (another sender, our own message, any other event) is answered `200` and dropped here, so nothing else of that WhatsApp leaves this machine, except to the database below when one is set.
 
-With `MESSAGES_DATABASE_URL`, every message (also our own and those no rule wants) is first saved in the table `whatsapp_messages` of that Postgres: chat, writer, time, text or caption, and the file's name; never the file itself. The table is made on the first message, and the same message posted again is kept once. While it cannot be saved the answer is `503` and nothing is sent on.
+With `MESSAGES_DATABASE_URL`, every message (also our own typed on the phone, and those no rule wants) is first saved in the table `whatsapp_messages` of that Postgres: chat, writer, time, text or caption, and the file's name; never the file itself. The table is made on the first message, and the same message posted again is kept once. While it cannot be saved the answer is `503` and nothing is sent on. Messages sent through Evolution's API (this notifier, the MCP service) are not saved: Evolution posts them as another event (`SEND_MESSAGE`), which is not subscribed.
+
+Limits of saving: with the database down, Evolution 2.3.8 tries about 10 times over about 20 minutes, in memory, then the message is lost. A file over about 30 MB is refused before it is read, so that message is not saved.
 
 The page, at `http://127.0.0.1:6028` on this machine, has three tabs:
 
@@ -126,7 +128,7 @@ In `.env`:
 - `DASHBOARD_JOB_SECRET`: the dashboard's JOB_SECRET (already here for the replies). It opens the page, is checked on what Evolution sends, and goes on to the business flow app. Not set = every request is refused.
 - `LASER_BUSINESS_FLOW_APP_BASEURL`: the business flow app's address, without a path. Not set = a message for a rule with a path is answered `503`, and Evolution sends it again later.
 - `EVOLUTION_API_KEY` (already here) and `EVOLUTION_URL` (default `http://evolution-api:6026`): for the Instances tab and the list of groups. Not set = rules still work, and the webhook is set by hand (below).
-- `MESSAGES_DATABASE_URL`: the Postgres every message is saved in (`postgres://user:password@host:5432/database`; add `?sslmode=require` for a hosted one). Not set = nothing is saved.
+- `MESSAGES_DATABASE_URL`: the Postgres every message is saved in (`postgres://user:password@host:5432/database`; add `?sslmode=require` for a hosted one). Not set = nothing is saved. On the server use the direct or session-mode address, not a transaction-pooled one (for example port 6543 at Supabase); the MCP service on Vercel may use the pooled one. Percent-encode special characters in the password, `$` included (compose reads `$` in `.env`). `sslmode=require` encrypts without checking the certificate; use `verify-full` where the host has a public CA. The login must be allowed to create a table in `public` on the first save.
 - `WEBHOOK_URL`: this service's address as Evolution reaches it; default `http://webhook:6027`, right when both run from this compose file.
 - `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6028:127.0.0.1:6028 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
 
@@ -159,11 +161,11 @@ The MCP endpoint is `/mcp`; every call needs `Authorization: Bearer <MCP_KEY>`, 
 
 Settings (names in `mcp/.env.example`):
 
-- `MESSAGES_DATABASE_URL`: the webhook service's database, reachable from the internet, preferably with a read-only login.
+- `MESSAGES_DATABASE_URL`: the webhook service's database, reachable from the internet, preferably with a read-only login. That login needs `GRANT SELECT ON whatsapp_messages TO <login>`, possible once the first message has created the table.
 - `AMQP_URL`: the worker's RabbitMQ at an address reachable from the internet (`amqps://` if it can: the password and messages cross it).
-- `MCP_KEY`: a long random secret, 32 characters or more. Not set or shorter = every request is refused. Changing it disconnects everyone, claude.ai too.
+- `MCP_KEY`: a long random secret, 32 characters or more: make it with `openssl rand -hex 32`, never a phrase. Not set or shorter = every request is refused. Changing it disconnects everyone, claude.ai too.
 
-Deploy: a Vercel project with the Root Directory `mcp`, the three settings as environment variables, then `vercel --prod` or a push. Connect Claude Code:
+Deploy: a Vercel project with the Root Directory `mcp`, the three settings as environment variables, then `vercel --prod` or a push. Vercel's Deployment Protection must be off for this address. Connect Claude Code:
 
     claude mcp add --transport http whatsapp https://<project>.vercel.app/mcp --header "Authorization: Bearer <MCP_KEY>"
 

@@ -169,11 +169,11 @@ CREATE INDEX IF NOT EXISTS whatsapp_messages_sent ON whatsapp_messages (instance
 
 ### Task 4: Go live (with the user; each step changes something real)
 
-- [ ] **Step 1 (user):** new database; `MESSAGES_DATABASE_URL` in the server's `.env`; push approved.
+- [ ] **Step 1 (user):** new database; `MESSAGES_DATABASE_URL` (direct or session-mode address) in the server's `.env`; push approved, and the branch merged and pushed first.
 - [ ] **Step 2:** on 192.168.1.190: `git pull`, `docker compose up -d --build --no-deps notifier api webhook`. Check `/whatsapp/groups` in the API docs lists `md_sir_ai`, and the webhook log shows `"saves_messages": true`.
 - [ ] **Step 3:** on the webhook page (port 6028), Instances > `MD Sir AI` > Point here. Touch no other instance, make no rule.
 - [ ] **Step 4:** the user sends a WhatsApp to MD AI; its row appears.
 - [ ] **Step 5 (user):** Vercel project with root directory `mcp`, framework Go, the three settings (read-only database login advised).
 - [ ] **Step 6:** `/health` answers; a call without the key gets 401; `read_messages` shows the message of step 4.
 - [ ] **Step 7 (user):** adds the connector in claude.ai, signs in with the key; both tools are listed. Vercel's Deployment Protection must be off for this address, or claude.ai cannot reach it.
-- [ ] **Step 8:** `send_message` to a number the user names. Check it arrives from MD AI, and whether it also appears in `read_messages`. If not, tell the user; saving Evolution's `SEND_MESSAGE` event is a separate decision.
+- [ ] **Step 8:** `send_message` to a number the user names. Check it arrives from MD AI, and that it does NOT show in `read_messages`. Tell the user; saving Evolution's `SEND_MESSAGE` event is a separate decision.
