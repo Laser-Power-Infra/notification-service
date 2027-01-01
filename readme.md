@@ -15,7 +15,7 @@ RabbitMQ comes from the infrastructure repo (`rabbitmq-prod` on the external `in
 | Lookup API docs | http://127.0.0.1:6025/docs (LAN: http://192.168.1.190:6025/docs) |
 | Evolution manager | http://127.0.0.1:6026/manager (LAN: http://192.168.1.190:6026/manager) |
 
-Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_PUJA` (optional), `RABBITMQ_USER` / `RABBITMQ_PASSWORD` (the infra RabbitMQ login) and `POSTGRES_USER` / `POSTGRES_PASSWORD` (the infra Postgres login, used by Evolution; create database `evolution` there first). URL-encode special characters in passwords. `EVOLUTION_API_KEY` is a value you choose (any long random string); Evolution starts with it as its global key. Compose refuses to start without it.
+Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE`, `EVOLUTION_INSTANCE_PUJA` (optional), `EVOLUTION_INSTANCE_MD_SIR_AI` / `EVOLUTION_INSTANCE_AVIRUP` / `EVOLUTION_INSTANCE_HR` (optional; defaults in docker-compose.yml), `RABBITMQ_USER` / `RABBITMQ_PASSWORD` (the infra RabbitMQ login) and `POSTGRES_USER` / `POSTGRES_PASSWORD` (the infra Postgres login, used by Evolution; create database `evolution` there first). URL-encode special characters in passwords. `EVOLUTION_API_KEY` is a value you choose (any long random string); Evolution starts with it as its global key. Compose refuses to start without it.
 
 ## Link WhatsApp (once)
 
@@ -26,7 +26,7 @@ Secrets live in `.env` (git-ignored): `TELEGRAM_BOT_TOKEN`, `EVOLUTION_API_KEY`,
 ## Find recipient IDs
 
 - Telegram: `GET http://127.0.0.1:6025/telegram/chats`. Message the bot first (in groups send `/start@<bot>`); only the last ~24 h are visible. If `migrated_to` is set, the group was upgraded: use that ID.
-- WhatsApp groups: `GET http://127.0.0.1:6025/whatsapp/groups?sender=reminder_engine` (or `sender=puja`), use `group_id`; only groups that number is in are listed. Add `&search=laser` to keep only groups whose name or id contains that text (case-insensitive). `sender` is required here and on `/whatsapp/groups/{group_id}/messages`. Individual chats: phone number with country code, digits only.
+- WhatsApp groups: `GET http://127.0.0.1:6025/whatsapp/groups?sender=reminder_engine` (or `puja`, `md_sir_ai`, `avirup`, `hr`), use `group_id`; only groups that number is in are listed. Add `&search=laser` to keep only groups whose name or id contains that text (case-insensitive). `sender` is required here and on `/whatsapp/groups/{group_id}/messages`. Individual chats: phone number with country code, digits only.
 
 ## Publish
 
@@ -50,6 +50,9 @@ WhatsApp:
 `sender` picks the WhatsApp number a message is sent from; a message without it is sent as `reminder_engine`. Any other value is dropped as invalid.
 - `reminder_engine`: the instance in `EVOLUTION_INSTANCE`.
 - `puja`: the instance in `EVOLUTION_INSTANCE_PUJA` (optional; if unset, `puja` messages are dropped as "puja sender not configured").
+- `md_sir_ai`: the instance in `EVOLUTION_INSTANCE_MD_SIR_AI` (default `MD Sir AI`).
+- `avirup`: the instance in `EVOLUTION_INSTANCE_AVIRUP` (default `Avirup`).
+- `hr`: the instance in `EVOLUTION_INSTANCE_HR` (default `hr`).
 
 - `whatsapp_delete`: deletes for everyone a message this sender sent earlier: `"message_id": "<WhatsApp id>"` and `recipient.to` = the chat it went to; no `text`. WhatsApp allows it for about 2 days after sending.
 
@@ -66,7 +69,7 @@ Use a new `id` per notification; repeated ids are skipped as duplicates.
 There are two queues: `notifications` (all platforms) and `notifications.retry`.
 
 - Temporary failures (network, 5xx, rate limits) are retried every `RETRY_INTERVAL_SECONDS` (5) up to `MAX_RETRIES` (12) times, about one minute. After that the message is deleted.
-- WhatsApp sends at most `WHATSAPP_RATE_PER_SEC` (2) messages per second per sending number, so `reminder_engine` and `puja` do not slow each other down.
+- WhatsApp sends at most `WHATSAPP_RATE_PER_SEC` (2) messages per second per sending number, so the senders do not slow each other down.
 - Permanent failures (invalid payload, unknown platform, platform not configured, wrong chat id, bot blocked, invalid WhatsApp number) are deleted immediately.
 - Every outcome is logged by the `notifier` service with the message `id`: `sent`, `retry`, `dropped` (with `error`), or `duplicate`. WhatsApp lines also carry `type`; a failed voice conversion shows as `voice error: ...` and is retried.
 

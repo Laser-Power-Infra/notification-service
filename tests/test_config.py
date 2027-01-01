@@ -1,9 +1,13 @@
+from typing import get_args
+
 import pytest
 from pydantic import ValidationError
 
 from notifier.config import ApiSettings, Settings
+from notifier.envelope import Sender
 
 ALL_VARS = ("AMQP_URL", "TELEGRAM_BOT_TOKEN", "EVOLUTION_URL", "EVOLUTION_API_KEY", "EVOLUTION_INSTANCE", "EVOLUTION_INSTANCE_PUJA",
+            "EVOLUTION_INSTANCE_MD_SIR_AI", "EVOLUTION_INSTANCE_AVIRUP", "EVOLUTION_INSTANCE_HR",
             "RETRY_INTERVAL_SECONDS", "MAX_RETRIES", "TELEGRAM_RATE_PER_SEC", "WHATSAPP_RATE_PER_SEC")
 
 
@@ -23,6 +27,15 @@ def test_defaults(monkeypatch):
     assert s.rate_per_recipient_interval == 1.0
     assert s.log_level == "INFO"
     assert s.telegram_bot_token.get_secret_value() == "123:secret"
+
+
+def test_every_sender_has_its_own_instance_setting(monkeypatch):
+    names = {"reminder_engine": "reminder-bot", "puja": "Puja Agarwal Whatsapp", "md_sir_ai": "MD Sir AI",
+             "avirup": "Avirup", "hr": "hr"}
+    for sender, name in names.items():
+        monkeypatch.setenv("EVOLUTION_INSTANCE" + ("" if sender == "reminder_engine" else f"_{sender.upper()}"), name)
+    assert Settings().evolution_instances() == names
+    assert set(get_args(Sender)) == set(names)
 
 
 def test_retry_settings_from_env(monkeypatch):

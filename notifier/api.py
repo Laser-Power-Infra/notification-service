@@ -242,7 +242,7 @@ def create_app(settings: ApiSettings | None = None, http: httpx.AsyncClient | No
             raise HTTPException(503, f"{sender} sender not configured")
         return quote(name, safe="")
 
-    sender_query = Query(..., description="Which WhatsApp number to read: reminder_engine or puja.")
+    sender_query = Query(..., description="Which WhatsApp number to read: reminder_engine, puja, md_sir_ai, avirup or hr.")
 
     @app.get("/whatsapp/groups", response_model=list[WhatsAppGroup])
     async def get_whatsapp_groups(

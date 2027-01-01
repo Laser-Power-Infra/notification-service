@@ -25,5 +25,6 @@ def test_build_senders_gives_each_whatsapp_number_its_own_limiter():
                  evolution_api_key="k", evolution_instance="reminder-bot", evolution_instance_puja="Puja")
     senders, limiters = build_senders(s, None)
     assert set(senders) == {"whatsapp"}
-    assert set(limiters) == {"whatsapp:reminder_engine", "whatsapp:puja"}
+    assert set(limiters) == {"whatsapp:reminder_engine", "whatsapp:puja", "whatsapp:md_sir_ai", "whatsapp:avirup",
+                             "whatsapp:hr"}
     assert limiters["whatsapp:reminder_engine"] is not limiters["whatsapp:puja"]

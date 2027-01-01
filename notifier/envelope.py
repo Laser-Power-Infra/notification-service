@@ -14,7 +14,7 @@ def _not_blank(v: str) -> str:
     return v
 
 
-Sender = Literal["reminder_engine", "puja"]  # which WhatsApp number (Evolution instance) sends it
+Sender = Literal["reminder_engine", "puja", "md_sir_ai", "avirup", "hr"]  # which WhatsApp number (Evolution instance) sends it
 
 _WA_TO = re.compile(r"\+?\d{8,15}|\d+@g\.us|group:\S.{0,99}")
 _WA_NUM = re.compile(r"\d{8,15}")
