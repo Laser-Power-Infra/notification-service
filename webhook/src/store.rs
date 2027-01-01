@@ -22,13 +22,15 @@ pub struct Store {
     pool: PgPool,
     /// Set once the table is there.
     ready: OnceCell<()>,
+    /// The longest one save may take, making the table included.
+    limit: Duration,
 }
 
 impl Store {
     /// Nothing is connected yet, so a database that is down at start does not stop the service.
     pub fn new(url: &str) -> Result<Store, sqlx::Error> {
         let pool = PgPoolOptions::new().max_connections(5).acquire_timeout(Duration::from_secs(5)).connect_lazy(url)?;
-        Ok(Store { pool, ready: OnceCell::new() })
+        Ok(Store { pool, ready: OnceCell::new(), limit: Duration::from_secs(10) })
     }
 
     /// Two creations at the same moment can fail in Postgres, so they wait for each other on a lock.
@@ -41,6 +43,11 @@ impl Store {
 
     /// Saves a message once: the same one posted again changes nothing.
     pub async fn save(&self, instance: &str, row: &Row) -> Result<(), sqlx::Error> {
+        let late = |_| sqlx::Error::Io(std::io::ErrorKind::TimedOut.into());
+        tokio::time::timeout(self.limit, self.insert(instance, row)).await.map_err(late)?
+    }
+
+    async fn insert(&self, instance: &str, row: &Row) -> Result<(), sqlx::Error> {
         self.ready.get_or_try_init(|| self.create()).await?;
         sqlx::query(
             "INSERT INTO whatsapp_messages (instance, chat_id, message_id, is_group, from_me, sender, sender_name, type, text, file_name, sent_at) \
@@ -90,9 +97,9 @@ pub struct Row {
 
 // Only these fields are read; the rest of the body (the file's base64) is skipped, not copied.
 #[derive(Deserialize)]
-struct Hook {
+struct Hook<D = Data> {
     event: Option<String>,
-    data: Option<Data>,
+    data: Option<D>,
 }
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -136,6 +143,31 @@ struct Wrapper {
     message: Option<Box<Message>>,
 }
 
+/// The UTF-16 unit of a "\uXXXX" escape at the start of `b`.
+fn unit(b: &[u8]) -> Option<u16> {
+    let hex = b.strip_prefix(br"\u")?.get(..4)?;
+    u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+}
+
+/// The body with every half of a surrogate pair that stands alone (a text cut in the middle of an emoji) written as
+/// U+FFFD: Node sends such a half as it is, and it cannot be read into a String.
+fn repair(body: &[u8]) -> Vec<u8> {
+    let mut out = body.to_vec();
+    let mut i = 0;
+    while i < body.len() {
+        match unit(&body[i..]) {
+            Some(0xD800..=0xDBFF) if matches!(unit(&body[i + 6..]), Some(0xDC00..=0xDFFF)) => i += 12,
+            Some(0xD800..=0xDFFF) => {
+                out[i..i + 6].copy_from_slice(br"\uFFFD");
+                i += 6;
+            }
+            // any other escape is two bytes to step over, so that the second "\" of "\\" starts nothing
+            _ => i += if body[i] == b'\\' { 2 } else { 1 },
+        }
+    }
+    out
+}
+
 /// Postgres refuses the NUL character: kept without it, else the message would be tried again for ever.
 fn clean(s: Option<String>) -> Option<String> {
     s.map(|s| s.replace('\0', "")).filter(|s| !s.is_empty())
@@ -169,7 +201,14 @@ fn content(m: Message) -> (Option<String>, Option<String>) {
 /// The row for a body Evolution posted; None unless it is a message with an id and a chat. `now` is the time of a
 /// message that names none.
 pub fn row(body: &[u8], now: i64) -> Option<Row> {
-    let hook: Hook = serde_json::from_slice(body).ok()?;
+    // repaired only when it cannot be read as it came: a body may be 40 MB
+    let Ok(hook) = serde_json::from_slice::<Hook>(body).or_else(|_| serde_json::from_slice(&repair(body))) else {
+        // another event's data may have another shape, which is no loss
+        if !serde_json::from_slice::<Hook<serde::de::IgnoredAny>>(body).is_ok_and(|h| h.event.as_deref() != Some("messages.upsert")) {
+            crate::log(serde_json::json!({ "error": "a body could not be read, so nothing of it is saved" }));
+        }
+        return None;
+    };
     if hook.event.as_deref() != Some("messages.upsert") {
         return None;
     }
@@ -276,5 +315,41 @@ mod tests {
         assert!(row(b"not json", NOW).is_none());
         assert!(read(json!({ "remoteJid": "919000000101@s.whatsapp.net" }), json!(null), json!(1)).is_none());
         assert!(read(json!({ "id": "A1" }), json!(null), json!(1)).is_none());
+    }
+
+    /// A body as Evolution (Node) writes it, with `raw` put into the JSON string of the text as it stands.
+    fn with_text(raw: &str) -> Option<Row> {
+        let body = r#"{"event":"messages.upsert","data":{"key":{"remoteJid":"1@g.us","id":"S1"},"pushName":"NAME","message":{"conversation":"TEXT"}}}"#;
+        row(body.replace("TEXT", raw).replace("NAME", raw).as_bytes(), NOW)
+    }
+
+    #[test]
+    fn a_lone_surrogate_is_replaced_and_the_message_kept() {
+        for (raw, read) in [(r"a\ud83d", "a\u{FFFD}"), (r"\ude00b", "\u{FFFD}b"), (r"\ud83d\ud83d\ude00", "\u{FFFD}😀"), (r"\uD83D\n", "\u{FFFD}\n")] {
+            let r = with_text(raw).expect(raw);
+            assert_eq!((r.text.as_deref(), r.sender_name.as_deref()), (Some(read), Some(read)), "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_surrogate_pair_and_a_written_backslash_are_left_as_they_are() {
+        // the lone one at the end sends each through the repair
+        for (raw, read) in [(r"\ud83d\ude00", "😀"), (r"\\ud83d", r"\ud83d"), (r"\\\ud83d", "\\\u{FFFD}")] {
+            assert_eq!(with_text(raw).expect(raw).text.as_deref(), Some(read), "{raw}");
+            assert_eq!(with_text(&format!(r"{raw}x\udc00")).expect(raw).text, Some(format!("{read}x\u{FFFD}")), "{raw}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_that_gets_no_answer_ends_at_the_limit() {
+        // the system takes the connection, and nothing ever answers on it
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut store = Store::new(&format!("postgres://x:x@{}/x", silent.local_addr().unwrap())).unwrap();
+        assert_eq!(store.limit, Duration::from_secs(10));
+        store.limit = Duration::from_millis(200);
+        let began = std::time::Instant::now();
+        let e = store.save("i", &text(json!(null))).await.unwrap_err();
+        assert_eq!(kind_of(&e), "connection: timed out");
+        assert!(began.elapsed() < Duration::from_secs(3));
     }
 }
