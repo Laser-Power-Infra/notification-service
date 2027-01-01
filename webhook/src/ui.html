@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Webhook routes</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --canvas: #f5f5f7; --surface: #fff; --sunken: #f0f0f3;
+    --ink: #1d1d1f; --ink-2: #55555a;
+    --line: rgb(0 0 0 / 0.08); --line-strong: rgb(0 0 0 / 0.16); --hover: rgb(0 0 0 / 0.045);
+    --accent: #0068d6; --accent-ink: #0058b8; --accent-soft: rgb(0 104 214 / 0.1); --on-accent: #fff;
+    --bad: #c4001a; --bad-soft: rgb(215 0 21 / 0.1);
+    --warn: #9a4a00; --warn-soft: rgb(178 80 0 / 0.12);
+    --gutter: 24px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--canvas); color: var(--ink);
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+    caret-color: var(--accent); accent-color: var(--accent);
+    scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin;
+  }
+  ::selection { background: var(--accent-soft); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  h1, h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  p { margin: 0; }
+  .muted { color: var(--ink-2); }
+  .tnum, .num { font-variant-numeric: tabular-nums; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  button { font: inherit; height: 32px; padding: 0 12px; border: 0; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--ink); background: none; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .primary:hover:not(:disabled) { background: var(--accent-ink); }
+  .secondary { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .secondary:hover:not(:disabled) { background: var(--sunken); }
+  .quiet { padding: 0 8px; color: var(--accent-ink); }
+  .quiet:hover:not(:disabled) { background: var(--accent-soft); }
+  .danger { color: var(--bad); }
+  .danger:hover:not(:disabled) { background: var(--bad-soft); }
+  .danger.armed, .danger.armed:hover:not(:disabled) { background: var(--bad); color: #fff; }
+
+  input, textarea { font: inherit; color: inherit; width: 100%; background: var(--surface); border: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  input { height: 32px; padding: 0 10px; }
+  input[type=checkbox] { width: 16px; height: 16px; padding: 0; box-shadow: none; flex: none; margin: 0; }
+  textarea { padding: 6px 10px; resize: vertical; min-height: 56px; display: block; }
+  ::placeholder { color: #6e6e73; opacity: 1; }
+
+  .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 20px; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .chip.plain { background: var(--sunken); color: var(--ink-2); }
+  .chip.blue { background: var(--accent-soft); color: var(--accent-ink); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .error { color: var(--bad); }
+
+  /* Sign-in: the one centred card of a page that is only that card. */
+  .signin { min-height: 100%; display: grid; place-items: center; padding: 16px; }
+  .card { width: min(22rem, 100%); background: var(--surface); border-radius: 4px; padding: 24px; box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgb(0 0 0 / 0.05); display: grid; gap: 16px; }
+  .card .primary { justify-content: center; }
+  .field { display: grid; gap: 6px; }
+  .field > span { font-weight: 600; }
+  .field small { font-size: 12px; color: var(--ink-2); }
+
+  #app { height: 100dvh; display: flex; flex-direction: column; }
+  .bar { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--gutter); background: var(--surface); }
+  .tabs { height: 40px; flex: none; display: flex; gap: 24px; padding: 0 var(--gutter); background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; }
+  /* The bar clips a focus ring drawn outside a tab, so the ring is inside a tab that is wider than its words. */
+  .tabs button { position: relative; height: 40px; padding: 0 8px; margin: 0 -8px; border-radius: 0; color: var(--ink-2); font-weight: 500; outline-offset: -3px; }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected=true] { color: var(--ink); font-weight: 600; }
+  .tabs button[aria-selected=true]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: var(--accent); }
+  .tabs .count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9999px; background: var(--sunken); color: var(--ink-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; display: inline-grid; place-items: center; }
+
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px var(--gutter) var(--gutter); }
+  .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 32px; }
+  #actions { display: flex; gap: 8px; margin-left: auto; }
+  .table-wrap { flex: 1; min-height: 160px; overflow: auto; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; }
+  th { position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 12px; text-align: left; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--sunken); box-shadow: inset 0 -1px 0 var(--line); white-space: nowrap; }
+  td { height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+  th:first-child, td:first-child { padding-left: 16px; }
+  th.num, td.num { text-align: right; }
+  tbody tr:hover td { background: var(--hover); }
+  td.strong { font-weight: 600; }
+  td.wrap { white-space: normal; min-width: 220px; }
+  td.acts { text-align: right; }
+  td.acts > * { vertical-align: middle; }
+  td.acts .muted { margin-right: 8px; }
+  .clip { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  .cell { display: flex; align-items: center; gap: 8px; }
+  .empty { padding: 24px 16px; display: grid; gap: 12px; justify-items: start; color: var(--ink-2); }
+
+  /* The rule form: a sheet from the right, so the table stays in view. */
+  dialog { margin: 0 0 0 auto; width: min(30rem, 100vw); max-width: none; height: 100dvh; max-height: none; padding: 0; border: 0; color: inherit; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgb(0 0 0 / 0.22); }
+  dialog::backdrop { background: rgb(0 0 0 / 0.28); }
+  dialog[open] { animation: slide 0.26s cubic-bezier(0.32, 0.72, 0, 1); }
+  @keyframes slide { from { transform: translateX(100%); } }
+  dialog form { height: 100%; display: flex; flex-direction: column; }
+  dialog header { height: 48px; flex: none; display: flex; align-items: center; padding: 0 var(--gutter); box-shadow: inset 0 -1px 0 var(--line); }
+  .fields { flex: 1; min-height: 0; overflow: auto; padding: 20px var(--gutter); display: grid; gap: 20px; align-content: start; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .chip .x { height: 16px; width: 16px; padding: 0; border-radius: 9999px; color: inherit; justify-content: center; margin-right: -4px; }
+  .chip .x:hover { background: var(--line-strong); }
+  .chip .x .icon { width: 12px; height: 12px; }
+  #picker { display: grid; gap: 8px; }
+  #group-list { list-style: none; margin: 0; padding: 4px 0; max-height: 15rem; overflow: auto; box-shadow: inset 0 0 0 1px var(--line); border-radius: 4px; }
+  #group-list li { padding: 0 10px; }
+  #group-list li.muted { padding: 6px 10px; }
+  #group-list label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+  dialog footer { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px var(--gutter); box-shadow: inset 0 1px 0 var(--line); }
+  dialog footer .error { flex: 1; min-width: 0; }
+
+  @media (max-width: 640px) { :root { --gutter: 16px; } .clip { max-width: 240px; } }
+  @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+</svg>
+
+<main id="signin" class="signin" hidden>
+  <form id="signin-form" class="card">
+    <h1>Webhook routes</h1>
+    <label class="field"><span>Job secret</span><input id="secret" type="password" autocomplete="current-password" required></label>
+    <p id="signin-error" class="error" role="alert" hidden></p>
+    <button class="primary" id="signin-open">Open</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header class="bar">
+    <h1>Webhook routes</h1>
+    <button class="quiet" id="signout" type="button">Sign out</button>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" type="button" id="tab-rules" aria-controls="panel" data-tab="rules">Rules <span class="count" id="n-rules">0</span></button>
+    <button role="tab" type="button" id="tab-instances" aria-controls="panel" data-tab="instances">Instances <span class="count" id="n-instances">0</span></button>
+    <button role="tab" type="button" id="tab-recent" aria-controls="panel" data-tab="recent">Recent <span class="count" id="n-recent">0</span></button>
+  </nav>
+  <main class="page" id="panel" role="tabpanel">
+    <div class="tools">
+      <p id="line" class="muted"></p>
+      <div id="actions"></div>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div class="table-wrap">
+      <table>
+        <thead id="head"></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form id="rule-form" novalidate>
+    <header><h2 id="sheet-title">New rule</h2></header>
+    <div class="fields">
+      <label class="field"><span>Name</span><input id="f-name" maxlength="80" placeholder="CVs from HR" autocomplete="off"></label>
+      <label class="field"><span>Instance</span><input id="f-instance" list="instance-names" autocomplete="off"><datalist id="instance-names"></datalist></label>
+      <label class="field"><span>Numbers</span><textarea id="f-numbers" rows="2" placeholder="9000000001, 9000000002"></textarea><small>One-to-one chats. Separate the numbers with commas.</small></label>
+      <div class="field" role="group" aria-labelledby="groups-label">
+        <span id="groups-label">Groups</span>
+        <div id="f-groups" class="chips" hidden></div>
+        <div class="row"><button type="button" class="secondary" id="load-groups">Choose groups</button><span id="groups-note" class="muted" role="status"></span></div>
+        <div id="picker" hidden>
+          <input id="filter" type="search" placeholder="Find a group" aria-label="Find a group" autocomplete="off">
+          <ul id="group-list"></ul>
+        </div>
+      </div>
+      <label class="field"><span>Sends to</span><input id="f-url" inputmode="url" spellcheck="false" placeholder="/api/webhook/whatsapp/hr-puja" autocomplete="off"><small>A path goes to the business flow app, with the job secret. A full address (https://...) is another webhook, sent without it.</small></label>
+    </div>
+    <footer>
+      <button class="primary" id="save">Save rule</button>
+      <button type="button" class="secondary" id="cancel">Cancel</button>
+      <p id="form-error" class="error" role="alert" hidden></p>
+    </footer>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'webhook-secret';
+  const TABS = ['rules', 'instances', 'recent'];
+
+  // Everything on the page is built with textContent: a group's name is whatever someone on WhatsApp typed.
+  function el(tag, props, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat(2)) if (kid != null && kid !== false) node.append(kid);
+    return node;
+  }
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    const use = document.createElementNS(ns, 'use');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('aria-hidden', 'true');
+    use.setAttribute('href', '#i-' + name);
+    svg.append(use);
+    return svg;
+  }
+  const chip = (kind, text) => el('span', { class: 'chip ' + kind, text });
+  const when = (at) => new Date(at * 1000).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  let secret = sessionStorage.getItem(KEY) || '';
+  let state = { rules: [], recent: [], counts: {}, evolution: false };
+  let seen = '';          // the last state as text: the table is drawn again only when it changes
+  let instances = null;   // Evolution's instances; null until they are read
+  let reading = false;
+  let problem = '';       // the tab's error line
+  let armed = '';         // a button waiting for its second click
+  let busy = '';          // a button whose call is running
+  let disarm = 0, timer = 0;
+  let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'rules';
+
+  async function api(method, path, body) {
+    let res;
+    try {
+      res = await fetch(path, { method, headers: { Authorization: 'Bearer ' + secret }, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch {
+      throw new Error('The service did not answer.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      signOut('That secret was not accepted.');
+      throw new Error('Signed out.');
+    }
+    if (!res.ok) throw Object.assign(new Error(data.error || 'The service answered ' + res.status + '.'), { status: res.status, data });
+    return data;
+  }
+
+  function signOut(why) {
+    secret = '';
+    sessionStorage.removeItem(KEY);
+    clearInterval(timer);
+    instances = null;
+    seen = '';
+    if ($('sheet').open) $('sheet').close();
+    $('app').hidden = true;
+    $('signin').hidden = false;
+    $('signin-error').textContent = why || '';
+    $('signin-error').hidden = !why;
+    $('secret').value = '';
+    $('secret').focus();
+  }
+
+  async function refresh() {
+    const data = await api('GET', '/api/state');
+    const text = JSON.stringify(data);
+    if (text === seen) return;
+    seen = text;
+    state = data;
+    render();
+  }
+
+  async function signIn() {
+    $('signin-open').disabled = true;
+    try {
+      await refresh();
+      sessionStorage.setItem(KEY, secret);
+      $('signin').hidden = true;
+      $('app').hidden = false;
+      show(tab);
+      timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 10000);
+    } catch (e) {
+      if (secret) {
+        $('signin-error').textContent = e.message;
+        $('signin-error').hidden = false;
+      }
+      $('signin').hidden = false;
+    }
+    $('signin-open').disabled = false;
+  }
+
+  function names() {
+    const all = new Set([...(instances || []).map((i) => i.name), ...state.rules.map((r) => r.instance), ...Object.keys(state.counts)]);
+    return [...all].sort((a, b) => a.localeCompare(b));
+  }
+
+  function show(name) {
+    tab = name;
+    history.replaceState(null, '', '#' + name);
+    problem = '';
+    armed = '';
+    if (instances === null && state.evolution) readInstances();
+    render();
+  }
+
+  async function readInstances() {
+    if (reading) return;
+    reading = true;
+    render();
+    try {
+      instances = (await api('GET', '/api/instances')).instances;
+      if (tab === 'instances') problem = '';
+    } catch (e) {
+      if (tab === 'instances') problem = e.message;
+    }
+    reading = false;
+    render();
+  }
+
+  function arm(key) {
+    armed = key;
+    clearTimeout(disarm);
+    disarm = setTimeout(() => { armed = ''; render(); }, 5000);
+    render();
+  }
+
+  // A button that acts on its second click, so nothing is removed by one slip.
+  function twoStep(key, label, ask, run) {
+    const on = armed === key;
+    return el('button', { type: 'button', class: 'quiet danger' + (on ? ' armed' : ''), 'data-key': key, disabled: busy === key, text: on ? ask : label,
+      onclick: () => { if (on) { armed = ''; run(); } else arm(key); } });
+  }
+
+  function useRules(data) {
+    state = { ...state, rules: data.rules };
+    seen = '';
+    problem = '';
+    render();
+  }
+
+  async function remove(id) {
+    busy = 'del:' + id;
+    render();
+    try {
+      useRules(await api('DELETE', '/api/rules/' + id));
+    } catch (e) {
+      problem = e.message;
+    }
+    busy = '';
+    render();
+  }
+
+  async function point(name, replace) {
+    armed = '';
+    busy = 'point:' + name;
+    problem = '';
+    render();
+    try {
+      const data = await api('POST', '/api/instances/' + encodeURIComponent(name) + '/webhook', replace ? { replace: true } : undefined);
+      instances = (instances || []).map((i) => (i.name === name ? { ...i, webhook: data.webhook } : i));
+    } catch (e) {
+      problem = e.message;
+      if (e.status === 409) readInstances(); // it was pointed elsewhere meanwhile: show what it has now
+    }
+    busy = '';
+    render();
+  }
+
+  // A rule gets nothing until its instance's webhook comes here; said on the rule once Evolution has been read.
+  function pointed(name) {
+    if (!instances) return null;
+    const i = instances.find((x) => x.name === name);
+    if (!i) return chip('warn', 'Not in Evolution');
+    return i.webhook && i.webhook.right ? null : chip('warn', 'Not pointed here');
+  }
+
+  function whatsapp(i) {
+    if (!i) return el('span', { class: 'muted', text: 'Not known' });
+    if (i.state === 'open') return 'Connected';
+    return i.state === 'connecting' ? chip('warn', 'Connecting') : chip('bad', 'Not connected');
+  }
+
+  function webhook(i) {
+    if (!i) return el('span', { class: 'muted', text: 'Not known' });
+    const hook = i.webhook;
+    if (!hook) return el('span', { class: 'muted', text: 'Not set' });
+    if (hook.right) return 'Points here';
+    if (hook.here) return chip('warn', 'Needs fixing');
+    return el('span', { class: 'cell' }, chip('warn', hook.enabled ? 'Points elsewhere' : 'Points elsewhere, off'), el('span', { class: 'clip muted', title: hook.url, text: hook.url }));
+  }
+
+  function action(name, i) {
+    if (!i || (i.webhook && i.webhook.right)) return null;
+    const key = 'point:' + name;
+    const elsewhere = i.webhook && !i.webhook.here;
+    if (elsewhere && armed === key) {
+      return [
+        el('span', { class: 'muted', text: 'Replace it?' }),
+        el('button', { type: 'button', class: 'quiet danger armed', 'data-key': key, text: 'Replace', onclick: () => point(name, true) }),
+        el('button', { type: 'button', class: 'quiet', 'data-key': key + ':keep', text: 'Keep', onclick: () => { armed = ''; render(); } }),
+      ];
+    }
+    return el('button', { type: 'button', class: 'secondary', 'data-key': key, disabled: busy === key, text: busy === key ? 'Setting' : i.webhook && i.webhook.here ? 'Fix' : 'Point here',
+      onclick: () => (elsewhere ? arm(key) : point(name, false)) });
+  }
+
+  // What an app answered a refusal with: its "error" words when the answer is JSON, else the answer as it came.
+  function words(note) {
+    try {
+      const said = JSON.parse(note);
+      if (said && typeof said.error === 'string') return said.error;
+    } catch {}
+    return note;
+  }
+
+  function result(s) {
+    const said = words(s.note);
+    const note = said ? el('span', { class: 'clip muted', title: said, text: said }) : null;
+    if (!s.done) return s.tries ? el('span', { class: 'cell' }, chip('warn', 'Trying again'), note) : chip('blue', 'Sending');
+    if (s.status >= 200 && s.status < 300) return ['Taken ', el('span', { class: 'muted tnum', text: s.status })];
+    const label = !s.status ? 'No answer' : (s.status < 500 ? 'Refused ' : 'Failed ') + s.status;
+    return el('span', { class: 'cell' }, chip('bad', label), note);
+  }
+
+  const views = {
+    rules: () => ({
+      line: "A message from a rule's numbers or groups is sent on to its address.",
+      actions: [el('button', { type: 'button', class: 'primary', 'data-key': 'new', onclick: () => edit(null) }, icon('plus'), 'New rule')],
+      columns: [{ label: 'Rule' }, { label: 'Instance' }, { label: 'From' }, { label: 'Sends to' }, { label: '' }],
+      rows: state.rules.map((r) => el('tr', null,
+        el('td', { class: r.name ? 'strong' : 'muted', text: r.name || 'No name' }),
+        el('td', null, el('span', { class: 'cell' }, r.instance, pointed(r.instance))),
+        el('td', { class: 'wrap' }, el('div', { class: 'chips' },
+          r.numbers.map((n) => el('span', { class: 'chip plain tnum', text: n })),
+          r.groups.map((g) => el('span', { class: 'chip plain', title: g.id, text: g.name || g.id })))),
+        el('td', null, el('span', { class: 'cell' },
+          el('span', { class: 'clip', title: r.to || r.url, text: r.url }),
+          r.to === null ? chip('warn', 'App address not set') : r.secret ? chip('plain', 'With job secret') : null)),
+        el('td', { class: 'acts' },
+          el('button', { type: 'button', class: 'quiet', 'data-key': 'edit:' + r.id, text: 'Edit', onclick: () => edit(r) }),
+          twoStep('del:' + r.id, 'Delete', 'Delete?', () => remove(r.id))))),
+      empty: [el('p', { text: 'No rules yet.' }), el('button', { type: 'button', class: 'primary', onclick: () => edit(null) }, icon('plus'), 'New rule')],
+    }),
+    instances: () => {
+      const known = new Map((instances || []).map((i) => [i.name, i]));
+      return {
+        line: state.evolution ? "Each instance's one webhook must point at this service." : 'Evolution is not set on this service, so webhooks cannot be read or set here.',
+        actions: state.evolution ? [el('button', { type: 'button', class: 'secondary', 'data-key': 'read', disabled: reading, onclick: readInstances }, icon('refresh'), reading ? 'Reading' : 'Refresh')] : [],
+        columns: [{ label: 'Instance' }, { label: 'WhatsApp' }, { label: 'Webhook' }, { label: 'Rules', num: true }, { label: 'Messages in', num: true }, { label: 'Sent on', num: true }, { label: 'Last message' }, { label: '' }],
+        rows: names().map((name) => {
+          const i = known.get(name);
+          const count = state.counts[name] || {};
+          return el('tr', null,
+            el('td', { class: 'strong', text: name }),
+            el('td', null, whatsapp(i)),
+            el('td', null, webhook(i)),
+            el('td', { class: 'num', text: state.rules.filter((r) => r.instance === name).length }),
+            el('td', { class: 'num', text: count.received || 0 }),
+            el('td', { class: 'num', text: count.sent || 0 }),
+            el('td', { class: count.last ? 'tnum' : 'muted', text: count.last ? when(count.last) : 'None yet' }),
+            el('td', { class: 'acts' }, action(name, i)));
+        }),
+        empty: [el('p', { text: reading ? 'Reading the instances from Evolution.' : 'No instances.' })],
+      };
+    },
+    recent: () => ({
+      line: 'The last 100 messages sent on since the service started.',
+      columns: [{ label: 'Time' }, { label: 'Instance' }, { label: 'Rule' }, { label: 'Message' }, { label: 'Tries', num: true }, { label: 'Result' }],
+      rows: [...state.recent].reverse().map((s) => el('tr', null,
+        el('td', { class: 'tnum', text: when(s.at) }),
+        el('td', { text: s.instance }),
+        el('td', null, el('span', { class: 'clip', title: s.rule, text: s.rule })),
+        el('td', { class: 'muted tnum', text: s.message_id }),
+        el('td', { class: 'num', text: s.tries }),
+        el('td', null, result(s)))),
+      empty: [el('p', { text: 'Nothing sent on yet.' })],
+    }),
+  };
+
+  function render() {
+    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : '';
+    for (const b of document.querySelectorAll('[role=tab]')) {
+      const on = b.dataset.tab === tab;
+      b.setAttribute('aria-selected', on);
+      b.tabIndex = on ? 0 : -1;
+    }
+    $('n-rules').textContent = state.rules.length;
+    $('n-instances').textContent = names().length;
+    $('n-recent').textContent = state.recent.length;
+    $('panel').setAttribute('aria-labelledby', 'tab-' + tab);
+    const view = views[tab]();
+    $('line').textContent = view.line;
+    $('actions').replaceChildren(...(view.actions || []));
+    $('error').textContent = problem;
+    $('error').hidden = !problem;
+    $('head').replaceChildren(el('tr', null, view.columns.map((c) => el('th', { scope: 'col', class: c.num ? 'num' : null }, c.label || el('span', { class: 'sr', text: 'Actions' })))));
+    $('rows').replaceChildren(...view.rows);
+    $('empty').replaceChildren(...(view.rows.length ? [] : view.empty));
+    $('empty').hidden = view.rows.length > 0;
+    $('instance-names').replaceChildren(...names().map((n) => el('option', { value: n })));
+    if (focused) {
+      const again = document.querySelector('[data-key="' + CSS.escape(focused) + '"]');
+      if (again) again.focus();
+    }
+  }
+
+  // The rule sheet.
+  let editing = 0;      // the rule being changed; 0 for a new one
+  let chosen = [];      // its groups
+  let offered = null;   // the groups of the instance's WhatsApp, once asked for
+
+  function edit(rule) {
+    editing = rule ? rule.id : 0;
+    chosen = rule ? rule.groups.map((g) => ({ ...g })) : [];
+    offered = null;
+    const all = names();
+    $('sheet-title').textContent = rule ? 'Edit rule' : 'New rule';
+    $('f-name').value = rule ? rule.name : '';
+    $('f-instance').value = rule ? rule.instance : all.length === 1 ? all[0] : '';
+    $('f-numbers').value = rule ? rule.numbers.join(', ') : '';
+    $('f-url').value = rule ? rule.url : '';
+    $('form-error').hidden = true;
+    $('picker').hidden = true;
+    $('groups-note').textContent = '';
+    drawChosen();
+    if (instances === null && state.evolution) readInstances();
+    $('sheet').showModal();
+  }
+
+  function drawChosen() {
+    $('f-groups').replaceChildren(...chosen.map((g) => el('span', { class: 'chip plain', title: g.id }, g.name || g.id,
+      el('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + (g.name || g.id), onclick: () => { chosen = chosen.filter((c) => c.id !== g.id); drawChosen(); if (offered) drawOffered(); } }, icon('x')))));
+    $('f-groups').hidden = !chosen.length;
+  }
+
+  function drawOffered() {
+    const find = $('filter').value.trim().toLowerCase();
+    const list = offered.filter((g) => !find || g.name.toLowerCase().includes(find) || g.id.includes(find));
+    $('group-list').replaceChildren(...(list.length ? list.map((g) => el('li', null, el('label', null,
+      el('input', { type: 'checkbox', checked: chosen.some((c) => c.id === g.id),
+        onchange: (e) => { chosen = e.target.checked ? [...chosen, g] : chosen.filter((c) => c.id !== g.id); drawChosen(); } }),
+      el('span', { text: g.name || g.id })))) : [el('li', { class: 'muted', text: 'No group with that name.' })]));
+  }
+
+  async function loadGroups() {
+    const name = $('f-instance').value.trim();
+    if (!name) {
+      $('groups-note').textContent = 'Choose the instance first.';
+      $('f-instance').focus();
+      return;
+    }
+    $('load-groups').disabled = true;
+    $('picker').hidden = true;
+    $('groups-note').textContent = 'Asking WhatsApp for the groups. A large account takes over a minute.';
+    try {
+      const groups = (await api('GET', '/api/instances/' + encodeURIComponent(name) + '/groups')).groups;
+      if ($('f-instance').value.trim() === name) {
+        offered = groups;
+        $('groups-note').textContent = groups.length ? '' : 'This WhatsApp is in no group.';
+        $('picker').hidden = !groups.length;
+        $('filter').value = '';
+        drawOffered();
+        if (groups.length) $('filter').focus();
+      }
+    } catch (e) {
+      $('groups-note').textContent = e.message;
+    }
+    $('load-groups').disabled = false;
+  }
+
+  async function saveRule(e) {
+    e.preventDefault();
+    const rule = { id: editing, name: $('f-name').value, instance: $('f-instance').value, numbers: $('f-numbers').value.split(/[,;\n]+/), groups: chosen, url: $('f-url').value };
+    $('save').disabled = true;
+    $('form-error').hidden = true;
+    try {
+      const data = await api('POST', '/api/rules', rule);
+      $('sheet').close();
+      useRules(data);
+    } catch (err) {
+      $('form-error').textContent = err.message;
+      $('form-error').hidden = false;
+    }
+    $('save').disabled = false;
+  }
+
+  $('signin-form').addEventListener('submit', (e) => { e.preventDefault(); secret = $('secret').value.trim(); if (secret) signIn(); });
+  $('signout').addEventListener('click', () => signOut(''));
+  $('rule-form').addEventListener('submit', saveRule);
+  $('cancel').addEventListener('click', () => $('sheet').close());
+  $('load-groups').addEventListener('click', loadGroups);
+  $('filter').addEventListener('input', drawOffered);
+  $('f-instance').addEventListener('input', () => { offered = null; $('picker').hidden = true; $('groups-note').textContent = ''; });
+  for (const b of document.querySelectorAll('[role=tab]')) b.addEventListener('click', () => show(b.dataset.tab));
+  document.querySelector('[role=tablist]').addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    const next = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length];
+    show(next);
+    document.querySelector('[data-tab="' + next + '"]').focus();
+  });
+
+  if (secret) signIn();
+  else signOut('');
+})();
+</script>
+</body>
+</html>

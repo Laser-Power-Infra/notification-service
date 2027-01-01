@@ -95,41 +95,52 @@ With `DASHBOARD_INBOUND_URL` (https://armouring-dashboard-v1.vercel.app/api/what
 
 ## Webhook service (WhatsApp messages to our apps)
 
-Evolution allows one webhook per instance. So each instance points at this small Rust service (`webhook/`, about 3 MB of memory, a 41 MB image), and the service sends each wanted message on to every app registered for that instance:
+Evolution allows one webhook per instance. So each instance points at this small Rust service (`webhook/`), and the service sends each wanted message on by rules that are made on its own page:
 
-    POST /webhook/<instance>      Authorization: Bearer <JOB_SECRET>
+    POST /webhook/<instance>      Authorization: Bearer <JOB_SECRET>      (what Evolution calls)
+    GET  /                        the page; it asks for the JOB_SECRET
 
-The apps are a list in the code, `ROUTES` in `webhook/src/main.rs`: the instance, who the messages are from (the numbers in `WEBHOOK_FROM_<SENDER>`), and the app's address. One instance may have many lines.
+A rule says: a message that one of these numbers writes one-to-one, or that is written in one of these groups, to this instance's WhatsApp goes, as it came, to this address. One instance may have many rules, and each rule that wants a message gets it. Everything else (another sender, our own message, any other event) is answered `200` and dropped here, so nothing else of that WhatsApp leaves this machine.
 
-| Instance | From | Goes to | Used for |
-|---|---|---|---|
-| `puja` | `hr` (`WEBHOOK_FROM_HR`) | `LASER_BUSINESS_FLOW_APP_BASEURL` + `/api/webhook/whatsapp/hr-puja` (the armouring dashboard) | A CV that HR sends to Puja becomes a candidate in HR > Recruitment |
+The page, at `http://127.0.0.1:6027` on this machine, has three tabs:
 
-A one-to-one message from one of the sender's numbers is answered `202` at once and sent on as it came, with the same `Authorization` header. A failure to connect, a `5xx` or a `429` is tried again after 5 s, 30 s and 120 s; any other answer is final. Everything else (another sender, a group, our own message, any other event) is answered `200` and dropped here, so nothing else of that WhatsApp leaves this machine. A message still being sent when the service restarts is lost (kept in memory only).
+| Tab | Shows | Does |
+|---|---|---|
+| Rules | Each rule: instance, numbers and groups, address | New rule, edit, delete. Groups are chosen by name from the instance's WhatsApp |
+| Instances | Evolution's instances: connected or not, where the webhook points, messages in and sent on | "Point here" sets the instance's webhook to this service. One that points elsewhere is replaced only after a second click |
+| Recent | The last 100 messages sent on: rule, tries, the app's answer | Nothing; it is kept in memory and starts empty after a restart |
+
+To add a route: Instances > Point here (once per instance), then Rules > New rule.
+
+A rule's address is one of two:
+
+- A path, such as `/api/webhook/whatsapp/hr-puja`: it is on the business flow app (the armouring dashboard, `LASER_BUSINESS_FLOW_APP_BASEURL`), and the message goes with `Authorization: Bearer <JOB_SECRET>`. When the app moves, only that setting changes.
+- A full address (`https://...`): another webhook. It is sent without any secret, so the JOB_SECRET never leaves for an address that is not the app's.
+
+A wanted message is answered `202` at once and sent on. A failure to connect, a `5xx` or a `429` is tried again after 5 s, 30 s and 120 s; any other answer is final. A message still being sent when the service restarts is lost (kept in memory only). The rules are kept in a file (`RULES_FILE`, on the `webhook_data` volume).
 
 In `.env`:
 
-- `DASHBOARD_JOB_SECRET`: the dashboard's JOB_SECRET (already here for the replies). The service checks it on what Evolution sends and sends it on to the app. Not set = every request is refused.
-- `LASER_BUSINESS_FLOW_APP_BASEURL`: the app's address, e.g. `https://armouring-dashboard-v1.vercel.app`. Not set = a wanted message is answered `503`, and Evolution sends it again later.
-- `WEBHOOK_FROM_HR`: HR's WhatsApp numbers, comma-separated (the last 10 digits are compared). Not set = nothing is sent on.
+- `DASHBOARD_JOB_SECRET`: the dashboard's JOB_SECRET (already here for the replies). It opens the page, is checked on what Evolution sends, and goes on to the business flow app. Not set = every request is refused.
+- `LASER_BUSINESS_FLOW_APP_BASEURL`: the business flow app's address, without a path. Not set = a message for a rule with a path is answered `503`, and Evolution sends it again later.
+- `EVOLUTION_API_KEY` (already here) and `EVOLUTION_URL` (default `http://evolution-api:6026`): for the Instances tab and the list of groups. Not set = rules still work, and the webhook is set by hand (below).
+- `WEBHOOK_URL`: this service's address as Evolution reaches it; default `http://webhook:6027`, right when both run from this compose file.
+- `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6027:127.0.0.1:6027 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
 
-Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (one line per message sent on: where to, message id, try, status; never the message itself).
+Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (one line per message sent on: rule, message id, try, status; never the message itself).
 
-Point the instance that receives the messages (Puja's, the name in `EVOLUTION_INSTANCE_PUJA`) at its address here, once. The `puja` in the address is the name in `ROUTES`, whatever the instance is called in Evolution. An instance has one webhook, so look at what it has now first:
+What "Point here" sets, for doing it by hand. An instance has one webhook, so look at what it has first; "Webhook by events" must stay off (it adds the event to the address) and base64 must be on (the file then comes inside the message, as `data.message.base64`):
 
     curl "$EVOLUTION_URL/webhook/find/<instance>" -H "apikey: $EVOLUTION_API_KEY"
-
-Then set it. "Webhook by events" must stay off (it adds the event to the address) and base64 must be on (the file then comes inside the message, as `data.message.base64`). Evolution sends the headers as they are written here:
-
     curl -X POST "$EVOLUTION_URL/webhook/set/<instance>" -H "apikey: $EVOLUTION_API_KEY" -H 'content-type: application/json' -d '{
-      "webhook": {"enabled": true, "url": "http://webhook:6027/webhook/puja", "byEvents": false, "base64": true,
+      "webhook": {"enabled": true, "url": "http://webhook:6027/webhook/<instance>", "byEvents": false, "base64": true,
                   "headers": {"Authorization": "Bearer <JOB_SECRET>"}, "events": ["MESSAGES_UPSERT"]}}'
 
-If the instance already pointed somewhere else, that use stops until that app is added to `ROUTES`. With base64 on, Evolution fetches every photo, video and file that WhatsApp receives to build its webhook; all but the sender's are dropped by this service. A file over about 3 MB does not reach an app on Vercel (it takes 4.5 MB a request); the log shows `413`.
+With base64 on, Evolution fetches every photo, video and file that WhatsApp receives to build its webhook; all but the ones a rule wants are dropped by this service. A file over about 3 MB does not reach an app on Vercel (it takes 4.5 MB a request); Recent shows `413`.
 
-Try it without WhatsApp (a text has no file, so the dashboard answers "no file in the message"; the log line shows status 200):
+Try a rule without WhatsApp (a text has no file, so the dashboard answers "no file in the message"; Recent shows it as taken):
 
-    curl -X POST http://127.0.0.1:6027/webhook/puja -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
-      -d '{"event": "messages.upsert", "data": {"key": {"remoteJid": "<an HR number>@s.whatsapp.net", "id": "TEST1"}, "message": {"conversation": "hello"}}}'
+    curl -X POST http://127.0.0.1:6027/webhook/<instance> -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
+      -d '{"event": "messages.upsert", "data": {"key": {"remoteJid": "<a number of the rule>@s.whatsapp.net", "id": "TEST1"}, "message": {"conversation": "hello"}}}'
 
-Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed).
+Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed). The page is one file, `webhook/src/ui.html`, built into the program.
