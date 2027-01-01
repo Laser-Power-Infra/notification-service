@@ -90,16 +90,22 @@ func idPattern(s string) (string, error) {
 }
 
 // newReader reads the table the webhook service writes. It never makes or changes it.
-func newReader(url string) readFunc {
+func newReader(url, cloudInstance, cloudCredentials string) readFunc {
 	config, err := pgxpool.ParseConfig(url)
+	dial, cloudErr := cloudSQL(cloudInstance, cloudCredentials)
 	var pool *pgxpool.Pool
-	if err == nil && url != "" {
+	if err == nil && url != "" && cloudErr == nil {
+		if dial != nil {
+			through(config, dial)
+		}
 		config.MaxConns = 3
 		// no prepared statements, so that a pooled (pgbouncer) URL also works
 		config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
 		pool, err = pgxpool.NewWithConfig(context.Background(), config) // connects when first asked
 	}
-	if pool == nil {
+	if cloudErr != nil {
+		log.Print("CLOUD_SQL_INSTANCE and GOOGLE_CREDENTIALS_JSON must both be set, and the second must be a service account's key file: no message can be read")
+	} else if pool == nil {
 		log.Print("MESSAGES_DATABASE_URL is missing or cannot be read: no message can be read")
 	}
 	return func(ctx context.Context, in ReadInput) ([]Message, error) {

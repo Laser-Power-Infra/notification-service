@@ -147,7 +147,7 @@ func main() {
 	port := cmp.Or(os.Getenv("PORT"), "3000")
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           handler(key, newReader(os.Getenv("MESSAGES_DATABASE_URL")), newPublisher(os.Getenv("AMQP_URL"), "notifications")),
+		Handler:           handler(key, newReader(os.Getenv("MESSAGES_DATABASE_URL"), os.Getenv("CLOUD_SQL_INSTANCE"), os.Getenv("GOOGLE_CREDENTIALS_JSON")), newPublisher(os.Getenv("AMQP_URL"), "notifications")),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("listening on port %s", port)

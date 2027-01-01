@@ -162,10 +162,11 @@ The MCP endpoint is `/mcp`; every call needs `Authorization: Bearer <MCP_KEY>`, 
 Settings (names in `mcp/.env.example`):
 
 - `MESSAGES_DATABASE_URL`: the webhook service's database, reachable from the internet, preferably with a read-only login. That login needs `GRANT SELECT ON whatsapp_messages TO <login>`, possible once the first message has created the table.
+- `CLOUD_SQL_INSTANCE` and `GOOGLE_CREDENTIALS_JSON`: only when that database is Google Cloud SQL, both or none. The instance's connection name (`project:region:instance`), and the whole JSON key file of a service account with only the role Cloud SQL Client. Vercel has no fixed address, so without them its connection is refused unless the instance's authorized networks let everyone in. The instance needs a public IP and the project the Cloud SQL Admin API enabled. Login, password and database still come from `MESSAGES_DATABASE_URL`; its host is then not used (`postgres://<login>:<password>@cloudsql/<database>`). The webhook service does not use these: put its server's public address in the authorized networks.
 - `AMQP_URL`: the worker's RabbitMQ at an address reachable from the internet (`amqps://` if it can: the password and messages cross it).
 - `MCP_KEY`: a long random secret, 32 characters or more: make it with `openssl rand -hex 32`, never a phrase. Not set or shorter = every request is refused. Changing it disconnects everyone, claude.ai too.
 
-Deploy: a Vercel project with the Root Directory `mcp`, the three settings as environment variables, then `vercel --prod` or a push. Vercel's Deployment Protection must be off for this address. Connect Claude Code:
+Deploy: a Vercel project with the Root Directory `mcp`, these settings as environment variables, then `vercel --prod` or a push. Vercel's Deployment Protection must be off for this address. Connect Claude Code:
 
     claude mcp add --transport http whatsapp https://<project>.vercel.app/mcp --header "Authorization: Bearer <MCP_KEY>"
 

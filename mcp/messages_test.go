@@ -44,7 +44,7 @@ func store(t *testing.T) (readFunc, func(instance, chat, id, sender, text, sentA
 		exec(`DELETE FROM whatsapp_messages WHERE starts_with(message_id, $1)`, tag)
 		db.Close(ctx)
 	})
-	read := newReader(url)
+	read := newReader(url, "", "")
 	add := func(instance, chat, id, sender, text, sentAt string) {
 		t.Helper()
 		exec(`INSERT INTO whatsapp_messages (instance, chat_id, message_id, is_group, from_me, sender, text, sent_at)
