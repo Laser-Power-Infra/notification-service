@@ -55,7 +55,7 @@ services:
       LASER_BUSINESS_FLOW_APP_BASEURL: ${LASER_BUSINESS_FLOW_APP_BASEURL:-}
       WEBHOOK_FROM_HR: ${WEBHOOK_FROM_HR:-}
     ports:
-      - "127.0.0.1:6027:6027"
+      - "127.0.0.1:6029:6027"
     restart: unless-stopped
 
   evolution-api:

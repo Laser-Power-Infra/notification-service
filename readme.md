@@ -129,7 +129,7 @@ If the instance already pointed somewhere else, that use stops until that app is
 
 Try it without WhatsApp (a text has no file, so the dashboard answers "no file in the message"; the log line shows status 200):
 
-    curl -X POST http://127.0.0.1:6027/webhook/puja -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
+    curl -X POST http://127.0.0.1:6029/webhook/puja -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
       -d '{"event": "messages.upsert", "data": {"key": {"remoteJid": "<an HR number>@s.whatsapp.net", "id": "TEST1"}, "message": {"conversation": "hello"}}}'
 
 Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed).
