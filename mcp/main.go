@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"google.golang.org/api/googleapi"
 )
 
 type readFunc func(context.Context, ReadInput) ([]Message, error)
@@ -39,6 +40,14 @@ func kind(err error) string {
 	var mq *amqp.Error
 	if errors.As(err, &mq) {
 		return fmt.Sprintf("%T %d", mq, mq.Code)
+	}
+	var google *googleapi.Error // the Cloud SQL API: a reason is one fixed word, such as accessNotConfigured
+	if errors.As(err, &google) {
+		said := fmt.Sprintf("%T %d", google, google.Code)
+		for _, e := range google.Errors {
+			said += " " + e.Reason
+		}
+		return said
 	}
 	for {
 		switch e := err.(type) {

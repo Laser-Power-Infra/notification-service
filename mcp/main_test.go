@@ -14,9 +14,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/googleapis/gax-go/v2/apierror"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"google.golang.org/api/googleapi"
 )
 
 const testKey = "0123456789abcdef0123456789abcdef"
@@ -241,12 +243,14 @@ func TestLogSaysTypeAndCodeOnly(t *testing.T) {
 	var out strings.Builder
 	log.SetOutput(&out)
 	defer log.SetOutput(os.Stderr)
+	google, _ := apierror.ParseError(&googleapi.Error{Code: 403, Message: "u:p", Errors: []googleapi.ErrorItem{{Reason: "accessNotConfigured", Message: "u:p"}}}, true)
 	for _, c := range []struct {
 		err  error
 		want string
 	}{
 		{fmt.Errorf("u:p 919000000101: %w", &pgconn.PgError{Code: "42P01", Message: "u:p"}), "*pgconn.PgError 42P01"},
 		{fmt.Errorf("%w: %w", errUnknown, &amqp.Error{Code: 320, Reason: "u:p"}), "*amqp091.Error 320"},
+		{fmt.Errorf("u:p: %w", google), "*googleapi.Error 403 accessNotConfigured"},
 		{fmt.Errorf("u:p: %w", fmt.Errorf("u:p: %w", context.DeadlineExceeded)), "context.deadlineExceededError"},
 		{fmt.Errorf("%w: %w", errUnknown, fmt.Errorf("u:p: %w", io.ErrUnexpectedEOF)), "*errors.errorString"},
 	} {
