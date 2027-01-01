@@ -100,9 +100,11 @@ Evolution allows one webhook per instance. So each instance points at this small
     POST /webhook/<instance>      Authorization: Bearer <JOB_SECRET>      (what Evolution calls)
     GET  /                        the page; it asks for the JOB_SECRET
 
-A rule says: a message that one of these numbers writes one-to-one, or that is written in one of these groups, to this instance's WhatsApp goes, as it came, to this address. One instance may have many rules, and each rule that wants a message gets it. Everything else (another sender, our own message, any other event) is answered `200` and dropped here, so nothing else of that WhatsApp leaves this machine.
+A rule says: a message that one of these numbers writes one-to-one, or that is written in one of these groups, to this instance's WhatsApp goes, as it came, to this address. One instance may have many rules, and each rule that wants a message gets it. Everything else (another sender, our own message, any other event) is answered `200` and dropped here, so nothing else of that WhatsApp leaves this machine, except to the database below when one is set.
 
-The page, at `http://127.0.0.1:6027` on this machine, has three tabs:
+With `MESSAGES_DATABASE_URL`, every message (also our own and those no rule wants) is first saved in the table `whatsapp_messages` of that Postgres: chat, writer, time, text or caption, and the file's name; never the file itself. The table is made on the first message, and the same message posted again is kept once. While it cannot be saved the answer is `503` and nothing is sent on.
+
+The page, at `http://127.0.0.1:6028` on this machine, has three tabs:
 
 | Tab | Shows | Does |
 |---|---|---|
@@ -124,8 +126,9 @@ In `.env`:
 - `DASHBOARD_JOB_SECRET`: the dashboard's JOB_SECRET (already here for the replies). It opens the page, is checked on what Evolution sends, and goes on to the business flow app. Not set = every request is refused.
 - `LASER_BUSINESS_FLOW_APP_BASEURL`: the business flow app's address, without a path. Not set = a message for a rule with a path is answered `503`, and Evolution sends it again later.
 - `EVOLUTION_API_KEY` (already here) and `EVOLUTION_URL` (default `http://evolution-api:6026`): for the Instances tab and the list of groups. Not set = rules still work, and the webhook is set by hand (below).
+- `MESSAGES_DATABASE_URL`: the Postgres every message is saved in (`postgres://user:password@host:5432/database`; add `?sslmode=require` for a hosted one). Not set = nothing is saved.
 - `WEBHOOK_URL`: this service's address as Evolution reaches it; default `http://webhook:6027`, right when both run from this compose file.
-- `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6027:127.0.0.1:6027 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
+- `WEBHOOK_BIND`: default `127.0.0.1`, so the page opens on this machine only (from another one: `ssh -L 6028:127.0.0.1:6028 <this machine>`). `0.0.0.0` opens it to the network; the JOB_SECRET then travels over plain http.
 
 Start it: `docker compose up -d --build webhook`, then `docker compose logs -f webhook` (one line per message sent on: rule, message id, try, status; never the message itself).
 
@@ -140,7 +143,7 @@ With base64 on, Evolution fetches every photo, video and file that WhatsApp rece
 
 Try a rule without WhatsApp (a text has no file, so the dashboard answers "no file in the message"; Recent shows it as taken):
 
-    curl -X POST http://127.0.0.1:6027/webhook/<instance> -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
+    curl -X POST http://127.0.0.1:6028/webhook/<instance> -H "Authorization: Bearer $DASHBOARD_JOB_SECRET" -H 'content-type: application/json' \
       -d '{"event": "messages.upsert", "data": {"key": {"remoteJid": "<a number of the rule>@s.whatsapp.net", "id": "TEST1"}, "message": {"conversation": "hello"}}}'
 
-Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed). The page is one file, `webhook/src/ui.html`, built into the program.
+Develop: `cd webhook && cargo test` (no Evolution, RabbitMQ or network needed; the database tests run only with `TEST_DATABASE_URL`, a throwaway Postgres). The page is one file, `webhook/src/ui.html`, built into the program.

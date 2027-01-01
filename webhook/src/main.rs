@@ -10,6 +10,9 @@
 //! webhook; only the business flow app is sent the JOB_SECRET. Everything else (another sender, our own message,
 //! every other event) is answered 200 and dropped here, so nothing else of that WhatsApp leaves this machine.
 //! A message that is wanted is answered 202 at once and sent on.
+//! With MESSAGES_DATABASE_URL every message, wanted or not, is saved in that database first (store.rs).
+
+mod store;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -110,6 +113,8 @@ struct App {
     base: String,
     /// This service's address as Evolution reaches it.
     own: String,
+    /// Where every message is saved; None while MESSAGES_DATABASE_URL is not set.
+    store: Option<store::Store>,
 }
 
 fn now() -> u64 {
@@ -201,7 +206,10 @@ impl App {
         let or = |name: &str, default: &str| Some(var(name)).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string());
         let file = PathBuf::from(or("RULES_FILE", "rules.json"));
         let (evolution, key) = (var("EVOLUTION_URL"), var("EVOLUTION_API_KEY"));
+        let database = var("MESSAGES_DATABASE_URL");
         App {
+            // the error is not shown: it may hold the address, and so the password
+            store: (!database.is_empty()).then(|| store::Store::new(&database).unwrap_or_else(|_| panic!("MESSAGES_DATABASE_URL is not a Postgres address"))),
             secret: var("JOB_SECRET"),
             rules: Mutex::new(load(&file)),
             file,
@@ -404,6 +412,13 @@ fn failed((status, why): (StatusCode, String)) -> Reply {
 async fn take(State(app): State<Arc<App>>, Path(instance): Path<String>, headers: HeaderMap, body: Bytes) -> Reply {
     if !authorized(&headers, &app.secret) {
         return refused();
+    }
+    // saved first: when it cannot be, nothing is sent on, and the 503 has Evolution post it again
+    if let Some((store, row)) = app.store.as_ref().zip(store::row(&body, now() as i64)) {
+        if let Err(e) = store.save(&instance, &row).await {
+            log(json!({ "error": "the message could not be saved", "kind": store::kind_of(&e), "instance": instance, "message_id": row.message_id }));
+            return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "ok": false, "error": "the message could not be saved" }));
+        }
     }
     let rules: Vec<Rule> = app.rules.lock().unwrap().iter().filter(|r| r.instance == instance).cloned().collect();
     let msg = message(&body);
@@ -630,7 +645,7 @@ fn router(app: Arc<App>) -> Router {
 async fn main() {
     let app = App::from_env();
     let port: u16 = env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(6027);
-    log(json!({ "rules": app.rules.lock().unwrap().len(), "rules_file": app.file.display().to_string(), "evolution_set": app.evolution.is_some(), "own_address": app.own }));
+    log(json!({ "rules": app.rules.lock().unwrap().len(), "rules_file": app.file.display().to_string(), "evolution_set": app.evolution.is_some(), "saves_messages": app.store.is_some(), "own_address": app.own }));
     if app.secret.is_empty() {
         log(json!({ "warning": "JOB_SECRET is not set: every request is refused" }));
     }
@@ -770,6 +785,11 @@ mod tests {
     /// This service on a free port with these rules (numbered from 1), a rules file of its own, the business flow app
     /// at `base` ("" = not set) and Evolution at `evolution`.
     async fn service(rules: Vec<Rule>, base: &str, evolution: Option<String>) -> (String, Arc<App>) {
+        service_saving(rules, base, evolution, None).await
+    }
+
+    /// `service` that also saves every message in the database at `database`.
+    async fn service_saving(rules: Vec<Rule>, base: &str, evolution: Option<String>, database: Option<&str>) -> (String, Arc<App>) {
         let file = env::temp_dir().join(format!("webhook-rules-{}-{}.json", std::process::id(), FILES.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_file(&file);
         let app = Arc::new(App {
@@ -783,6 +803,7 @@ mod tests {
             evolution: evolution.map(|url| (url, "evo-key".into())),
             base: base.to_string(),
             own: "http://webhook:6027".into(),
+            store: database.map(|url| store::Store::new(url).unwrap()),
         });
         (serve(router(app.clone())).await, app)
     }
@@ -1095,5 +1116,67 @@ mod tests {
         assert!(res.headers()[CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
         let page = res.text().await.unwrap();
         assert!(page.contains("<title>") && !page.contains("s3cret") && !page.contains("9000000101"));
+    }
+
+    /// The throwaway database of the tests and an instance name no other run has; None (with a note) without one.
+    fn database(test: &str) -> Option<(String, String)> {
+        let Ok(url) = env::var("TEST_DATABASE_URL") else {
+            println!("{test}: skipped, TEST_DATABASE_URL is not set");
+            return None;
+        };
+        Some((url, format!("{test}-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos())))
+    }
+
+    /// The (message_id, from_me) of every row of an instance.
+    async fn saved(url: &str, instance: &str) -> Vec<(String, bool)> {
+        let pool = sqlx::PgPool::connect(url).await.unwrap();
+        sqlx::query_as("SELECT message_id, from_me FROM whatsapp_messages WHERE instance = $1").bind(instance).fetch_all(&pool).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_message_is_saved_once() {
+        let Some((db, instance)) = database("once") else { return };
+        let (url, _) = service_saving(vec![], "", None, Some(&db)).await;
+        let post = || post_to(&url, &instance, Some("s3cret"), upsert(from(HR), 10));
+        let (a, b) = tokio::join!(post(), post());
+        assert_eq!((a.0, b.0), (200, 200));
+        assert_eq!(post().await.0, 200);
+        assert_eq!(saved(&db, &instance).await, [("3EB0TEST01".to_string(), false)]);
+    }
+
+    #[tokio::test]
+    async fn our_own_message_is_saved_and_not_forwarded() {
+        let Some((db, instance)) = database("own") else { return };
+        let (base, got) = app_at(vec![]).await;
+        let wants = Rule { instance: instance.clone(), ..rule("hr", "/hr", &[HR], &[]) };
+        let (url, _) = service_saving(vec![wants], &base, None, Some(&db)).await;
+        let mut key = from(HR);
+        key["fromMe"] = json!(true);
+        let (status, answer) = post_to(&url, &instance, Some("s3cret"), upsert(key, 10)).await;
+        assert_eq!((status, &answer["dropped"]), (200, &json!("our own message")));
+        assert_eq!(saved(&db, &instance).await, [("3EB0TEST01".to_string(), true)]);
+        assert!(got.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_message_no_rule_wants_is_saved() {
+        let Some((db, instance)) = database("unwanted") else { return };
+        let (url, _) = service_saving(vec![], "", None, Some(&db)).await;
+        let (status, answer) = post_to(&url, &instance, Some("s3cret"), upsert(from(SALES), 10)).await;
+        assert_eq!((status, &answer["dropped"]), (200, &json!("no rule for this instance")));
+        assert_eq!(saved(&db, &instance).await, [("3EB0TEST01".to_string(), false)]);
+        // an unauthorized post saves nothing
+        assert_eq!(post_to(&url, &instance, None, upsert(in_group(TEAM), 10)).await.0, 401);
+        assert_eq!(saved(&db, &instance).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_database_that_is_down_answers_503_and_forwards_nothing() {
+        let (base, got) = app_at(vec![]).await;
+        let (url, app) = service_saving(vec![rule("hr", "/hr", &[HR], &[])], &base, None, Some("postgres://x:x@127.0.0.1:1/x")).await;
+        let (status, answer) = post_to(&url, "puja", Some("s3cret"), upsert(from(HR), 10)).await;
+        assert_eq!((status, answer), (503, json!({ "ok": false, "error": "the message could not be saved" })));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(got.lock().unwrap().is_empty() && app.recent.lock().unwrap().is_empty());
     }
 }
