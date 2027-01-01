@@ -6,13 +6,16 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 type readFunc func(context.Context, ReadInput) ([]Message, error)
@@ -24,14 +27,50 @@ type badInput string
 
 func (e badInput) Error() string { return string(e) }
 
-// public is what the agent is told about err. The log gets its type only.
+// errUnknown: the message was written to the broker, and its answer never came.
+var errUnknown = errors.New("it is not known whether the message was queued: it may still be sent. Do not send it again without asking the user.")
+
+// kind is what the log gets of an error: never its words, which may hold an address, a message or a number.
+func kind(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return fmt.Sprintf("%T %s", pg, pg.Code)
+	}
+	var mq *amqp.Error
+	if errors.As(err, &mq) {
+		return fmt.Sprintf("%T %d", mq, mq.Code)
+	}
+	for {
+		switch e := err.(type) {
+		case interface{ Unwrap() []error }: // the cause is the last one
+			all := e.Unwrap()
+			if len(all) == 0 {
+				return fmt.Sprintf("%T", err)
+			}
+			err = all[len(all)-1]
+		case interface{ Unwrap() error }:
+			if e.Unwrap() == nil {
+				return fmt.Sprintf("%T", err)
+			}
+			err = e.Unwrap()
+		default:
+			return fmt.Sprintf("%T", err)
+		}
+	}
+}
+
+// public is what the agent is told about err.
 func public(err error, otherwise string) error {
 	var bad badInput
 	if errors.As(err, &bad) {
 		return bad
 	}
-	log.Printf("%s: %T", otherwise, err)
-	return errors.New(otherwise)
+	told := errors.New(otherwise)
+	if errors.Is(err, errUnknown) {
+		told = errUnknown
+	}
+	log.Printf("%s: %s", told, kind(err))
+	return told
 }
 
 // authorized wants the key itself as the bearer. A short key refuses everything: it is typed on a public page that has

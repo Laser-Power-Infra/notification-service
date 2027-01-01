@@ -4,13 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 const testKey = "0123456789abcdef0123456789abcdef"
@@ -211,5 +217,37 @@ func TestErrorsHideSecrets(t *testing.T) {
 	readErr = badInput("from is not a date")
 	if got, isErr := call(s, "read_messages", nil); !isErr || !strings.Contains(got, "from is not a date") {
 		t.Errorf("bad input: %s", got)
+	}
+}
+
+func TestSendNotKnown(t *testing.T) {
+	s := connect(t, noRead, func(context.Context, []byte) error {
+		return fmt.Errorf("%w: %w", errUnknown, errors.New("dial amqp://u:p@h: gone"))
+	})
+	got, isErr := call(s, "send_message", map[string]any{"to": "919000000101", "text": "hi"})
+	want := "it is not known whether the message was queued: it may still be sent. Do not send it again without asking the user."
+	if !isErr || !strings.Contains(got, want) || strings.Contains(got, "u:p") || strings.Contains(got, "not queued") {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestLogSaysTypeAndCodeOnly(t *testing.T) {
+	var out strings.Builder
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("u:p 919000000101: %w", &pgconn.PgError{Code: "42P01", Message: "u:p"}), "*pgconn.PgError 42P01"},
+		{fmt.Errorf("%w: %w", errUnknown, &amqp.Error{Code: 320, Reason: "u:p"}), "*amqp091.Error 320"},
+		{fmt.Errorf("u:p: %w", fmt.Errorf("u:p: %w", context.DeadlineExceeded)), "context.deadlineExceededError"},
+		{fmt.Errorf("%w: %w", errUnknown, fmt.Errorf("u:p: %w", io.ErrUnexpectedEOF)), "*errors.errorString"},
+	} {
+		out.Reset()
+		public(c.err, "failed")
+		if line := out.String(); !strings.HasSuffix(line, ": "+c.want+"\n") || strings.Contains(line, "u:p") || strings.Contains(line, "919000000101") {
+			t.Errorf("logged %q, want %s", line, c.want)
+		}
 	}
 }

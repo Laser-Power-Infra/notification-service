@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,11 +53,38 @@ func TestPublish(t *testing.T) {
 	if err != nil || !ok || string(d.Body) != `{"a":1}` || d.DeliveryMode != amqp.Persistent || d.ContentType != "application/json" {
 		t.Fatalf("got %q mode %d %v %v", d.Body, d.DeliveryMode, ok, err)
 	}
-	if err := newPublisher(url, unbound)(ctx, []byte(`{}`)); err == nil {
-		t.Error("no queue is bound, and it was queued")
+	// certainly not queued: an error that is not errUnknown
+	notQueued := func(why string, err error) {
+		t.Helper()
+		if err == nil || errors.Is(err, errUnknown) {
+			t.Errorf("%s: %v", why, err)
+		}
 	}
-	if err := newPublisher(url, name+"-missing")(ctx, []byte(`{}`)); err == nil {
-		t.Error("there is no such exchange, and it was queued")
+	notQueued("no queue is bound", newPublisher(url, unbound)(ctx, []byte(`{}`)))
+	notQueued("no such exchange", newPublisher(url, name+"-missing")(ctx, []byte(`{}`)))
+	// a full queue that refuses more makes the broker nack
+	full, err := ch.QueueDeclare(name+"-full", false, true, true, false, amqp.Table{"x-max-length": 0, "x-overflow": "reject-publish"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.QueueDelete(full.Name, false, false, false)
+	if err := ch.QueueBind(full.Name, "whatsapp", unbound, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	notQueued("nack", newPublisher(url, unbound)(ctx, []byte(`{}`)))
+
+	// the broker takes the message, and its confirm never arrives
+	for what, cut := range map[string]bool{"the confirm is late": false, "the connection is lost": true} {
+		limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err := newPublisher(deafProxy(t, url, cut), bound)(limited, []byte(marker))
+		cancel()
+		if !errors.Is(err, errUnknown) {
+			t.Errorf("%s: %v", what, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+		if d, ok, err := ch.Get(q.Name, true); err != nil || !ok || string(d.Body) != marker {
+			t.Errorf("%s: the message did not reach the queue (%v %v)", what, ok, err)
+		}
 	}
 	// it was not declared on the way
 	probe, err := conn.Channel()
@@ -85,4 +115,68 @@ func listen(t *testing.T) string {
 	}
 	t.Cleanup(func() { l.Close() })
 	return l.Addr().String()
+}
+
+const marker = "LOSE-THE-CONFIRM"
+
+// deafProxy stands in front of the broker and passes nothing back once the marker has gone to it; with cut it then
+// closes the client's side.
+func deafProxy(t *testing.T, url string, cut bool) string {
+	uri, err := amqp.ParseURI(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		client, err := l.Accept()
+		if err != nil {
+			return
+		}
+		broker, err := net.Dial("tcp", net.JoinHostPort(uri.Host, fmt.Sprint(uri.Port)))
+		if err != nil {
+			client.Close()
+			return
+		}
+		var deaf atomic.Bool
+		go func() {
+			buf := make([]byte, 64<<10)
+			for {
+				n, err := broker.Read(buf)
+				if err != nil {
+					return
+				}
+				if !deaf.Load() {
+					client.Write(buf[:n])
+				}
+			}
+		}()
+		defer broker.Close()
+		defer client.Close()
+		buf := make([]byte, 64<<10)
+		for {
+			n, err := client.Read(buf)
+			if err != nil {
+				return
+			}
+			if bytes.Contains(buf[:n], []byte(marker)) {
+				deaf.Store(true)
+				broker.Write(buf[:n])
+				if cut {
+					time.Sleep(200 * time.Millisecond) // the broker reads it before either side goes
+					client.Close()
+					time.Sleep(200 * time.Millisecond)
+					return
+				}
+				continue
+			}
+			if _, err := broker.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+	}()
+	return fmt.Sprintf("amqp://%s:%s@%s/", uri.Username, uri.Password, l.Addr())
 }

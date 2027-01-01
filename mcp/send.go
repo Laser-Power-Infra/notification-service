@@ -53,8 +53,12 @@ func send(ctx context.Context, publish publishFunc, in SendInput) (sendOutput, e
 	return sendOutput{ID: id, Status: "queued"}, nil
 }
 
+// unknown marks an error after which the broker may or may not have the message.
+func unknown(cause error) error { return fmt.Errorf("%w: %w", errUnknown, cause) }
+
 // newPublisher publishes one body to the notifier's exchange, which it never declares, and returns nil only when the
 // broker has confirmed it and put it in a queue. Each call has its own connection and 10 s in all.
+// An error is errUnknown when the message may have got there; any other means it is certainly not queued.
 func newPublisher(url, exchange string) publishFunc {
 	return func(ctx context.Context, body []byte) error {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -78,19 +82,35 @@ func newPublisher(url, exchange string) publishFunc {
 		if err := ch.Confirm(false); err != nil {
 			return err
 		}
+		closed := ch.NotifyClose(make(chan *amqp.Error, 1))
 		returned := ch.NotifyReturn(make(chan amqp.Return, 1))
 		// mandatory: a message that no queue takes comes back instead of being dropped
 		confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, exchange, "whatsapp", true, false,
 			amqp.Publishing{ContentType: "application/json", DeliveryMode: amqp.Persistent, Body: body})
+		if errors.Is(err, amqp.ErrClosed) {
+			return err // a frame was not written, so the broker never had the whole message
+		}
 		if err != nil {
-			return err
+			return unknown(err)
 		}
 		ack, err := confirm.WaitContext(ctx)
 		if err != nil {
-			return err
+			return unknown(err)
 		}
 		if !ack {
-			return errors.New("the broker refused the message")
+			// amqp091 also gives this for a channel or connection that went, and says so on closed before it does
+			select {
+			case e := <-closed:
+				if e == nil {
+					return unknown(amqp.ErrClosed)
+				}
+				if e.Code == amqp.NotFound { // no such exchange
+					return e
+				}
+				return unknown(e)
+			default:
+				return errors.New("the broker refused the message")
+			}
 		}
 		select {
 		case <-returned: // a return comes before its confirm
